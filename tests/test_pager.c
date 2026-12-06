@@ -147,9 +147,93 @@ static void test_pager_open_rejects_file_exceeding_max_pages(void)
     remove(filename);
 }
 
+static void test_pager_multiple_pages_round_trip(void)
+{
+    const char *filename = "build/test_pager_multi.db";
+
+    remove(filename);
+
+    PagerResult result;
+    Pager *pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    assert(result == PAGER_OK);
+
+    for (size_t page_number = 0; page_number < 3U; ++page_number) {
+        unsigned char *page = pager_get_page(pager, page_number, &result);
+        assert(page != NULL);
+        assert(result == PAGER_OK);
+        memset(page, (int)(0xA0U + page_number), PAGE_SIZE);
+        assert(pager_flush(pager, page_number) == PAGER_OK);
+    }
+
+    assert(pager->num_pages == 3U);
+    assert(pager->file_length == 3U * PAGE_SIZE);
+    assert(pager_close(pager) == PAGER_OK);
+
+    pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    assert(result == PAGER_OK);
+    assert(pager->num_pages == 3U);
+
+    for (size_t page_number = 0; page_number < 3U; ++page_number) {
+        unsigned char *page = pager_get_page(pager, page_number, &result);
+        assert(page != NULL);
+        for (size_t i = 0; i < PAGE_SIZE; ++i) {
+            assert(page[i] == (unsigned char)(0xA0U + page_number));
+        }
+    }
+
+    assert(pager_close(pager) == PAGER_OK);
+    remove(filename);
+}
+
+static void test_pager_new_pages_are_zero_filled(void)
+{
+    const char *filename = "build/test_pager_zero.db";
+
+    remove(filename);
+
+    PagerResult result;
+    Pager *pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    assert(result == PAGER_OK);
+
+    unsigned char *page = pager_get_page(pager, 5U, &result);
+    assert(page != NULL);
+    assert(result == PAGER_OK);
+
+    for (size_t i = 0; i < PAGE_SIZE; ++i) {
+        assert(page[i] == 0U);
+    }
+
+    assert(pager->num_pages == 6U);
+    assert(pager_close(pager) == PAGER_OK);
+    remove(filename);
+}
+
+static void test_pager_get_page_rejects_null_result(void)
+{
+    const char *filename = "build/test_pager_null_result.db";
+
+    remove(filename);
+
+    PagerResult result;
+    Pager *pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    assert(result == PAGER_OK);
+
+    assert(pager_get_page(pager, 0U, NULL) == NULL);
+
+    assert(pager_close(pager) == PAGER_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_pager_round_trip();
+    test_pager_multiple_pages_round_trip();
+    test_pager_new_pages_are_zero_filled();
+    test_pager_get_page_rejects_null_result();
     test_partial_page_files_are_rejected();
     test_pager_rejects_out_of_range_pages();
     test_pager_flush_rejects_invalid_arguments();
