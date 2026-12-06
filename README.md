@@ -17,7 +17,7 @@ This project uses its own database file format. It is **not compatible with SQLi
 
 <table>
   <tr>
-    <td align="center" width="20%"><strong>SQL Support</strong><br><sub>INSERT, SELECT, UPDATE, WHERE</sub></td>
+    <td align="center" width="20%"><strong>SQL Support</strong><br><sub>INSERT, SELECT, UPDATE, DELETE, WHERE</sub></td>
     <td align="center" width="20%"><strong>B-Trees</strong><br><sub>Multi level, splits at any depth</sub></td>
     <td align="center" width="20%"><strong>Page Storage</strong><br><sub>4096-byte pages, up to 10,000 pages</sub></td>
     <td align="center" width="20%"><strong>Built-in Tests</strong><br><sub>Unit, scale and randomized model tests</sub></td>
@@ -60,6 +60,9 @@ db > SELECT * FROM users WHERE id = 2;
 2 | bob | bob@example.com
 db > UPDATE users SET email = 'bob@newmail.com' WHERE id = 2;
 db > SELECT * FROM users WHERE id = 2;
+2 | bob | bob@newmail.com
+db > DELETE FROM users WHERE id = 1;
+db > SELECT * FROM users;
 2 | bob | bob@newmail.com
 db > .btree
 ...
@@ -306,13 +309,11 @@ sqlite-c/
 
 The next meaningful extensions are:
 
-- Deeper B tree internal node splitting
-- More complete SQL parsing
-- DELETE and UPDATE
 - Transactions and stronger durability guarantees
-- More comprehensive integration tests
-- Profiling and repeatable benchmark reporting
-- More detailed documentation of page and node layouts
+- Benchmarking against SQLite with repeatable reporting
+- Variable length records, the open format v2 question
+- Multi row write predicates, which belong with transactions
+- Tutorials and a contributor ecosystem
 - Additional indexes and query execution paths
 
 ## License
