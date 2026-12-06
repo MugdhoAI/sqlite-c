@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/sqlite-c-hero.svg?v=2" alt="sqlite-c: Small. Simple. Powerful. A compact relational database engine in C11." width="100%">
+  <img src="docs/images/sqlite-c-hero.svg?v=3" alt="sqlite-c: Small. Simple. Powerful. A compact relational database engine in C11." width="100%">
 </p>
 
 <h1 align="center">MugdhoAI / <a href="https://github.com/MugdhoAI/sqlite-c">sqlite-c</a></h1>
@@ -76,7 +76,11 @@ db > SELECT * FROM users;
 2 | bob | bob@newmail.com
 3 | carol | carol@example.com
 db > .btree
-...
+B tree:
+leaf (rows 3)
+  1
+  2
+  3
 db > .exit
 ```
 
@@ -91,6 +95,8 @@ Every statement runs inside a transaction. BEGIN, COMMIT and ROLLBACK group stat
 ## Benchmarks
 
 Against SQLite 3.45.1, measured under an identical durability contract (docs/benchmarks.md has the full methodology and table): SQLite loads and writes 1.3x to 2.3x faster and its file is 7.9x smaller, because variable length records pack roughly 102 rows per page against 13 fixed size rows here. sqlite-c reads faster on this workload shape, 13.5x on point lookups and 5.1x on full scans, a gap verified not to be a page cache artifact. Both numbers are this machine's; the document says exactly what was measured and what it does and does not claim.
+
+The local smoke benchmark (`make benchmark`) inserts 1,000 rows through the public table API inside one transaction and reports process CPU time from `clock()`. It is for repeatable local comparisons, not a performance claim: record results only from the current build and environment, and do not compare numbers across machines without noting the compiler, operating system, and build flags.
 
 ## What is implemented
 
@@ -194,22 +200,6 @@ freelist page count
 ```
 
 B tree pages use a compact fixed layout designed to keep the storage implementation understandable.
-
-## Performance
-
-The benchmark inserts 1,000 rows through the public table API, then flushes the database pages. It reports process CPU time from `clock()`, including both the insert loop and the flush but excluding database opening. It is intended for repeatable local comparisons rather than as a claim of production database performance.
-
-Every statement runs inside a transaction: on its own it commits by itself, journal first and synced, which is the price of the durability guarantee. The benchmark therefore loads its 1,000 rows inside one explicit transaction, so the number reflects insert throughput rather than commit cost. docs/benchmarks.md prices both shapes against SQLite.
-
-Run it with:
-
-```bash
-make benchmark
-```
-
-![sqlite-c benchmark](docs/images/benchmark.png)
-
-Record benchmark results only from the current build and environment. Do not compare numbers across machines without noting the compiler, operating system, and build flags.
 
 ## Testing and verification
 
@@ -340,13 +330,18 @@ The parser handles only the commands needed by the current storage engine. A lar
 sqlite-c/
 ├── include/       public interfaces
 ├── src/           database, B tree, pager, parser, shell
-├── tests/         database, pager, and parser tests
+├── tests/         database, B tree, pager, parser, and shell tests
 ├── bench/         insertion benchmark and the SQLite comparison harness
-├── docs/          architecture notes and visual documentation
-├── .github/       CI workflow
-├── Makefile       build, test, and benchmark targets
+├── examples/      a complete program against the public API
+├── docs/          designs, teaching documents, and the format specification
+├── .github/       CI workflow and issue templates
+├── Makefile       build, test, benchmark, compare, and examples targets
 └── README.md
 ```
+
+## Project status
+
+The current release is [v0.2.0](https://github.com/MugdhoAI/sqlite-c/releases/tag/v0.2.0), covering the multi level B tree, the full SQL surface, transactions, and the published benchmarks; the file format is unchanged since v0.1.0, so older databases open and grow as they are. Open work is tracked in the [issue list](https://github.com/MugdhoAI/sqlite-c/issues), with the engine health items grouped in the [v0.3.0 milestone](https://github.com/MugdhoAI/sqlite-c/milestone/1). Questions and ideas belong in [Discussions](https://github.com/MugdhoAI/sqlite-c/discussions).
 
 ## Future work
 
