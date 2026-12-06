@@ -430,12 +430,14 @@ static void test_capacity_limit_is_exact(void)
     table = table_open(filename, &result);
     assert(table != NULL);
     assert(table_size(table) == (size_t)max_rows);
+    assert_ids_in_order(table, max_rows);
 
     Row found = {0};
     assert(table_find(table, 1, &found) == SQLITE_OK);
     assert(table_find(table, max_rows, &found) == SQLITE_OK);
     assert(found.id == max_rows);
 
+    assert_ids_in_order(table, max_rows);
 
     assert(table_close(table) == SQLITE_OK);
     remove(filename);

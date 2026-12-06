@@ -415,6 +415,19 @@ static BTreeResult split_leaf(BTree *tree, uint32_t leaf_page,
         return result;
     }
 
+    uint32_t parent_page = node_parent(old_page);
+    if (parent_page != 0) {
+        const unsigned char *parent_node = const_page_for(tree, parent_page, &result);
+        if (parent_node == NULL) {
+            return result;
+        }
+
+        if (node_type(parent_node) == NODE_INTERNAL &&
+            node_count(parent_node) >= INTERNAL_MAX_CELLS) {
+            return BTREE_TABLE_FULL;
+        }
+    }
+
     uint32_t new_page_number = allocate_page(tree, &result);
     if (result != BTREE_OK) {
         return result;
