@@ -76,6 +76,7 @@ static void test_btree_split_and_order(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 40; id >= 1; --id) {
         Row row = make_row(id);
@@ -91,6 +92,7 @@ static void test_btree_split_and_order(void)
     }
     assert(table_size(table) == 40);
 
+    assert(table_commit(table) == SQLITE_OK);
     table_destroy(table);
 
     table = table_open(filename, &result);
@@ -111,6 +113,7 @@ static void test_btree_mixed_insertion_order(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int i = 0; i < 80; ++i) {
         int id = ((i * 37) % 80) + 1;
@@ -128,6 +131,7 @@ static void test_btree_mixed_insertion_order(void)
         assert(strcmp(found.username, expected.username) == 0);
     }
 
+    assert(table_commit(table) == SQLITE_OK);
     table_destroy(table);
 
     table = table_open(filename, &result);
@@ -216,12 +220,14 @@ static void create_database_with_split(const char *filename)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 1; id <= 20; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
 
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_flush(table) == SQLITE_OK);
     table_destroy(table);
 }
@@ -414,12 +420,14 @@ static void test_root_split_grows_beyond_two_levels(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     const int total_rows = 7000;
     for (int id = 1; id <= total_rows; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_size(table) == (size_t)total_rows);
     assert_ids_in_order(table, total_rows);
 
@@ -465,6 +473,7 @@ static void test_descending_insert_at_scale(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     const int rows = 300;
     for (int id = rows; id >= 1; --id) {
@@ -473,6 +482,7 @@ static void test_descending_insert_at_scale(void)
     }
     assert(table_size(table) == (size_t)rows);
 
+    assert(table_commit(table) == SQLITE_OK);
     table_destroy(table);
 
     table = table_open(filename, &result);
@@ -505,9 +515,8 @@ static void test_flush_failure_on_full_device_is_reported(void)
     assert(result == SQLITE_OK);
 
     Row row = make_row(1);
-    assert(table_insert(table, &row) == SQLITE_OK);
-
-    assert(table_flush(table) == SQLITE_IO_ERROR);
+    assert(table_insert(table, &row) == SQLITE_IO_ERROR);
+    assert(table_rollback(table) == SQLITE_NO_TRANSACTION);
     assert(table_close(table) == SQLITE_IO_ERROR);
 }
 
@@ -527,6 +536,7 @@ static void test_btree_invariants_at_scale(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 1; id <= 250; ++id) {
         Row row = make_row(id);
@@ -541,6 +551,7 @@ static void test_btree_invariants_at_scale(void)
     Row duplicate = make_row(250);
     assert(table_insert(table, &duplicate) == SQLITE_DUPLICATE_ID);
 
+    assert(table_commit(table) == SQLITE_OK);
     table_destroy(table);
 
     table = table_open(filename, &result);
@@ -585,12 +596,14 @@ static void test_scale_20000_ascending(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     const int total_rows = 20000;
     for (int id = 1; id <= total_rows; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     verify_full_table(table, total_rows);
     assert(table_close(table) == SQLITE_OK);
 
@@ -609,12 +622,14 @@ static void test_scale_20000_descending(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     const int total_rows = 20000;
     for (int id = total_rows; id >= 1; --id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     verify_full_table(table, total_rows);
     assert(table_close(table) == SQLITE_OK);
 
@@ -633,6 +648,7 @@ static void test_scale_20000_mixed_order(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     const int total_rows = 20000;
     for (int i = 0; i < total_rows; ++i) {
@@ -640,6 +656,7 @@ static void test_scale_20000_mixed_order(void)
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     verify_full_table(table, total_rows);
     assert(table_close(table) == SQLITE_OK);
 
@@ -673,6 +690,7 @@ static void test_randomized_inserts_match_model(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int i = 0; i < total_rows; ++i) {
         Row row = make_row(ids[i]);
@@ -687,6 +705,7 @@ static void test_randomized_inserts_match_model(void)
         }
     }
 
+    assert(table_commit(table) == SQLITE_OK);
     verify_full_table(table, total_rows);
     assert(table_close(table) == SQLITE_OK);
 
@@ -713,6 +732,7 @@ static void test_capacity_at_new_limit_keeps_tree_intact(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     int inserted = 0;
     for (;;) {
@@ -725,6 +745,7 @@ static void test_capacity_at_new_limit_keeps_tree_intact(void)
         ++inserted;
     }
 
+    assert(table_commit(table) == SQLITE_OK);
     assert(inserted > 100000);
     assert(table_size(table) == (size_t)inserted);
 
@@ -825,12 +846,14 @@ static void test_update_in_deep_tree(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 1; id <= 2000; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
 
+    assert(table_commit(table) == SQLITE_OK);
     Row change = make_row(1500);
     snprintf(change.username, sizeof(change.username), "deep");
     assert(table_update(table, &change, 1, 0) == SQLITE_OK);
@@ -1001,6 +1024,8 @@ static void test_delete_everything_from_deep_tree(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 1; id <= 2000; ++id) {
         Row row = make_row(id);
@@ -1012,6 +1037,7 @@ static void test_delete_everything_from_deep_tree(void)
         assert(table_delete(table, id) == SQLITE_OK);
     }
     assert(table_size(table) == 1000U);
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_close(table) == SQLITE_OK);
 
     table = table_open(filename, &result);
@@ -1022,6 +1048,7 @@ static void test_delete_everything_from_deep_tree(void)
         int id = (i * 37) % 2000 + 1;
         assert(table_delete(table, id) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_size(table) == 0U);
 
     TableCursor *cursor = table_scan_begin(table);
@@ -1067,11 +1094,14 @@ static void test_freelist_reuse_bounds_file_size(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 1; id <= 2000; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_close(table) == SQLITE_OK);
     long peak_size = file_size_of(filename);
 
@@ -1098,6 +1128,7 @@ static void test_freelist_reuse_bounds_file_size(void)
         ++expected;
     }
     table_scan_close(cursor);
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_close(table) == SQLITE_OK);
 
     assert(file_size_of(filename) <= peak_size);
@@ -1124,14 +1155,18 @@ static void test_internal_floor_after_mass_delete(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int id = 1; id <= 40000; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_begin(table) == SQLITE_OK);
     for (int id = 1; id <= 30000; ++id) {
         assert(table_delete(table, id) == SQLITE_OK);
     }
+    assert(table_commit(table) == SQLITE_OK);
     assert(table_size(table) == 10000U);
     assert(table_close(table) == SQLITE_OK);
 
@@ -1235,6 +1270,7 @@ static void test_mixed_workload_matches_model(void)
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
 
     for (int op = 0; op < 6000; ++op) {
         uint32_t roll = model_rand() % 100U;
@@ -1304,14 +1340,512 @@ static void test_mixed_workload_matches_model(void)
         }
 
         if ((op + 1) % 2000 == 0) {
+            assert(table_commit(table) == SQLITE_OK);
             assert(table_close(table) == SQLITE_OK);
             table = table_open(filename, &result);
             assert(table != NULL);
             assert(table_size(table) == (size_t)model_count);
+            assert(table_begin(table) == SQLITE_OK);
         }
     }
 
     assert_scan_matches_model(table, present, usernames, emails, model_count);
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static int file_exists(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return 0;
+    }
+
+    fclose(file);
+    return 1;
+}
+
+static uint32_t read_file_u32(const char *filename, long offset)
+{
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+    assert(fseek(file, offset, SEEK_SET) == 0);
+    unsigned char bytes[4];
+    assert(fread(bytes, 1, sizeof(bytes), file) == sizeof(bytes));
+    fclose(file);
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8U) |
+           ((uint32_t)bytes[2] << 16U) | ((uint32_t)bytes[3] << 24U);
+}
+
+static Row txn_row(int id, const char *username)
+{
+    Row row = {0};
+    row.id = id;
+    snprintf(row.username, sizeof(row.username), "%s", username);
+    snprintf(row.email, sizeof(row.email), "%s@example.com", username);
+    return row;
+}
+
+static void test_transaction_rollback_restores_state(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    Row first = txn_row(1, "alice");
+    Row second = txn_row(2, "bob");
+    Row third = txn_row(3, "carol");
+    assert(table_insert(table, &first) == SQLITE_OK);
+    assert(table_insert(table, &second) == SQLITE_OK);
+    assert(table_insert(table, &third) == SQLITE_OK);
+    assert(!file_exists(journal));
+
+    assert(table_begin(table) == SQLITE_OK);
+    Row fourth = txn_row(4, "dave");
+    assert(table_insert(table, &fourth) == SQLITE_OK);
+    assert(file_exists(journal));
+
+    Row change = {0};
+    change.id = 2;
+    snprintf(change.email, sizeof(change.email), "bob@newmail.com");
+    assert(table_update(table, &change, 0, 1) == SQLITE_OK);
+    assert(table_delete(table, 1) == SQLITE_OK);
+    assert(table_size(table) == 3U);
+
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_size(table) == 3U);
+
+    Row found;
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "alice") == 0);
+    assert(table_find(table, 2, &found) == SQLITE_OK);
+    assert(strcmp(found.email, "bob@example.com") == 0);
+    assert(table_find(table, 4, &found) == SQLITE_ROW_NOT_FOUND);
+
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 3U);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_transaction_commit_persists(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    assert(table_begin(table) == SQLITE_OK);
+    Row first = txn_row(10, "ellen");
+    Row second = txn_row(11, "frank");
+    assert(table_insert(table, &first) == SQLITE_OK);
+    assert(table_insert(table, &second) == SQLITE_OK);
+    assert(table_commit(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 2U);
+    Row found;
+    assert(table_find(table, 11, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "frank") == 0);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_transaction_state_errors(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    assert(table_commit(table) == SQLITE_NO_TRANSACTION);
+    assert(table_rollback(table) == SQLITE_NO_TRANSACTION);
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_begin(table) == SQLITE_NESTED_TRANSACTION);
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_rollback(table) == SQLITE_NO_TRANSACTION);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_transaction_rollback_after_growth(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    assert(table_begin(table) == SQLITE_OK);
+    for (int id = 1; id <= 2000; ++id) {
+        Row row = txn_row(id, "user");
+        snprintf(row.username, sizeof(row.username), "user%d", id);
+        snprintf(row.email, sizeof(row.email), "user%d@example.com", id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_size(table) == 2000U);
+
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_size(table) == 0U);
+
+    Row row = txn_row(7, "seven");
+    assert(table_insert(table, &row) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 1U);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_transaction_rollback_restores_freelist(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 100; ++id) {
+        Row row = txn_row(id, "user");
+        snprintf(row.username, sizeof(row.username), "user%d", id);
+        snprintf(row.email, sizeof(row.email), "user%d@example.com", id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_close(table) == SQLITE_OK);
+    assert(read_file_u32(filename, 20L) == 0U);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
+    for (int id = 1; id <= 50; ++id) {
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_size(table) == 100U);
+    assert(table_close(table) == SQLITE_OK);
+    assert(read_file_u32(filename, 20L) == 0U);
+    remove(filename);
+}
+
+static void test_close_with_open_transaction_rolls_back(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    Row first = txn_row(1, "alice");
+    assert(table_insert(table, &first) == SQLITE_OK);
+    assert(table_begin(table) == SQLITE_OK);
+    Row second = txn_row(2, "bob");
+    assert(table_insert(table, &second) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 1U);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static uint32_t fnv1a_of(uint32_t hash, const unsigned char *data, size_t length)
+{
+    for (size_t i = 0; i < length; ++i) {
+        hash ^= (uint32_t)data[i];
+        hash *= 16777619U;
+    }
+
+    return hash;
+}
+
+static uint32_t fnv1a_of_u32(uint32_t hash, uint32_t value)
+{
+    unsigned char bytes[4] = {(unsigned char)(value & 0xffU),
+                              (unsigned char)((value >> 8U) & 0xffU),
+                              (unsigned char)((value >> 16U) & 0xffU),
+                              (unsigned char)((value >> 24U) & 0xffU)};
+    return fnv1a_of(hash, bytes, sizeof(bytes));
+}
+
+static void put_u32(unsigned char *destination, uint32_t value)
+{
+    destination[0] = (unsigned char)(value & 0xffU);
+    destination[1] = (unsigned char)((value >> 8U) & 0xffU);
+    destination[2] = (unsigned char)((value >> 16U) & 0xffU);
+    destination[3] = (unsigned char)((value >> 24U) & 0xffU);
+}
+
+static void forge_journal(const char *journal_path, uint32_t original_pages,
+                          uint32_t entry_count, uint32_t entry_page,
+                          const unsigned char *image, int corrupt_checksum)
+{
+    uint32_t hash = 2166136261U;
+    hash = fnv1a_of_u32(hash, original_pages);
+    hash = fnv1a_of_u32(hash, entry_count);
+    if (entry_count > 0U) {
+        hash = fnv1a_of_u32(hash, entry_page);
+        hash = fnv1a_of(hash, image, PAGE_SIZE);
+    }
+    if (corrupt_checksum) {
+        hash ^= 1U;
+    }
+
+    unsigned char header[32] = {0};
+    put_u32(header, 0x4A4E4C31U);
+    put_u32(header + 4U, 1U);
+    put_u32(header + 8U, original_pages);
+    put_u32(header + 12U, entry_count);
+    put_u32(header + 16U, hash);
+
+    FILE *file = fopen(journal_path, "wb");
+    assert(file != NULL);
+    assert(fwrite(header, 1, sizeof(header), file) == sizeof(header));
+    if (entry_count > 0U) {
+        unsigned char number_bytes[4];
+        put_u32(number_bytes, entry_page);
+        assert(fwrite(number_bytes, 1, sizeof(number_bytes), file) ==
+               sizeof(number_bytes));
+        assert(fwrite(image, 1, PAGE_SIZE, file) == PAGE_SIZE);
+    }
+    assert(fclose(file) == 0);
+}
+
+static void read_page_image(const char *filename, uint32_t page_number,
+                            unsigned char *out)
+{
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+    assert(fseek(file, (long)(page_number * PAGE_SIZE), SEEK_SET) == 0);
+    assert(fread(out, 1, PAGE_SIZE, file) == PAGE_SIZE);
+    fclose(file);
+}
+
+static void fill_page_image(const char *filename, uint32_t page_number,
+                            unsigned char fill)
+{
+    unsigned char image[PAGE_SIZE];
+    memset(image, fill, sizeof(image));
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    assert(fseek(file, (long)(page_number * PAGE_SIZE), SEEK_SET) == 0);
+    assert(fwrite(image, 1, PAGE_SIZE, file) == PAGE_SIZE);
+    assert(fclose(file) == 0);
+}
+
+static void test_recovery_restores_torn_page_from_journal(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
+    for (int id = 1; id <= 30; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    unsigned char saved[PAGE_SIZE];
+    read_page_image(filename, 2U, saved);
+    uint32_t original_pages = (uint32_t)(file_size_of(filename) / PAGE_SIZE);
+    fill_page_image(filename, 2U, 0xABU);
+    forge_journal(journal, original_pages, 1U, 2U, saved, 0);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(result == SQLITE_OK);
+    assert(table_size(table) == 30U);
+    assert_ids_in_order(table, 30);
+    Row found;
+    assert(table_find(table, 15, &found) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
+static void test_unfinished_journal_is_discarded(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+    for (int id = 1; id <= 5; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_close(table) == SQLITE_OK);
+
+    uint32_t original_pages = (uint32_t)(file_size_of(filename) / PAGE_SIZE);
+    forge_journal(journal, original_pages, 0U, 0U, NULL, 0);
+    assert(file_exists(journal));
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 5U);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
+static void test_journal_with_bad_checksum_is_discarded(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+    for (int id = 1; id <= 5; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_close(table) == SQLITE_OK);
+
+    unsigned char saved[PAGE_SIZE];
+    read_page_image(filename, 1U, saved);
+    uint32_t original_pages = (uint32_t)(file_size_of(filename) / PAGE_SIZE);
+    forge_journal(journal, original_pages, 1U, 1U, saved, 1);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 5U);
+    assert_ids_in_order(table, 5);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
+static void test_delete_where_text_removes_all_matches(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    const char *names[6] = {"alice", "bob", "alice", "carol", "alice", "bob"};
+    for (int id = 1; id <= 6; ++id) {
+        Row row = txn_row(id, names[id - 1]);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    assert(table_delete_where_text(table, 1, "alice") == SQLITE_OK);
+    assert(table_size(table) == 3U);
+    Row found;
+    assert(table_find(table, 1, &found) == SQLITE_ROW_NOT_FOUND);
+    assert(table_find(table, 2, &found) == SQLITE_OK);
+    assert(table_find(table, 4, &found) == SQLITE_OK);
+    assert(table_find(table, 6, &found) == SQLITE_OK);
+
+    assert(table_delete_where_text(table, 2, "nobody@example.com") == SQLITE_OK);
+    assert(table_size(table) == 3U);
+
+    assert(table_delete_where_text(table, 2, "bob@example.com") == SQLITE_OK);
+    assert(table_size(table) == 1U);
+    assert(table_find(table, 4, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "carol") == 0);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_update_where_text_updates_all_matches(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    const char *names[4] = {"alice", "bob", "alice", "alice"};
+    for (int id = 1; id <= 4; ++id) {
+        Row row = txn_row(id, names[id - 1]);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    Row changes = {0};
+    snprintf(changes.email, sizeof(changes.email), "team@example.com");
+    assert(table_update_where_text(table, &changes, 0, 1, 1, "alice") == SQLITE_OK);
+
+    Row found;
+    for (int id = 1; id <= 4; ++id) {
+        assert(table_find(table, id, &found) == SQLITE_OK);
+        if (id == 2) {
+            assert(strcmp(found.email, "bob@example.com") == 0);
+        } else {
+            assert(strcmp(found.email, "team@example.com") == 0);
+        }
+    }
+
+    assert(table_update_where_text(table, &changes, 0, 1, 1, "nobody") == SQLITE_OK);
+    assert(table_size(table) == 4U);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_multi_row_delete_rolls_back_atomically(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 5; ++id) {
+        Row row = txn_row(id, "alice");
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_delete_where_text(table, 1, "alice") == SQLITE_OK);
+    assert(table_size(table) == 0U);
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_size(table) == 5U);
     assert(table_close(table) == SQLITE_OK);
     remove(filename);
 }
@@ -1356,4 +1890,16 @@ int main(void)
     test_freelist_reuse_bounds_file_size();
     test_internal_floor_after_mass_delete();
     test_mixed_workload_matches_model();
+    test_transaction_rollback_restores_state();
+    test_transaction_commit_persists();
+    test_transaction_state_errors();
+    test_transaction_rollback_after_growth();
+    test_transaction_rollback_restores_freelist();
+    test_close_with_open_transaction_rolls_back();
+    test_recovery_restores_torn_page_from_journal();
+    test_unfinished_journal_is_discarded();
+    test_journal_with_bad_checksum_is_discarded();
+    test_delete_where_text_removes_all_matches();
+    test_update_where_text_updates_all_matches();
+    test_multi_row_delete_rolls_back_atomically();
 }

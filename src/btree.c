@@ -29,6 +29,11 @@ struct BTree {
     uint32_t row_count;
     uint32_t freelist_head;
     uint32_t freelist_count;
+    int txn_active;
+    uint32_t snap_root_page;
+    uint32_t snap_row_count;
+    uint32_t snap_freelist_head;
+    uint32_t snap_freelist_count;
 };
 
 static BTreeResult write_metadata(BTree *tree);
@@ -77,6 +82,11 @@ static unsigned char *page_for(BTree *tree, uint32_t page_number, BTreeResult *r
         return NULL;
     }
 
+    if (pager_mark_write(tree->pager, page_number, page) != PAGER_OK) {
+        *result = BTREE_IO_ERROR;
+        return NULL;
+    }
+
     *result = BTREE_OK;
     return page;
 }
@@ -84,7 +94,15 @@ static unsigned char *page_for(BTree *tree, uint32_t page_number, BTreeResult *r
 static const unsigned char *const_page_for(const BTree *tree, uint32_t page_number,
                                            BTreeResult *result)
 {
-    return page_for((BTree *)tree, page_number, result);
+    PagerResult pager_result;
+    const unsigned char *page = pager_get_page(tree->pager, page_number, &pager_result);
+    if (page == NULL) {
+        *result = PAGER_OUT_OF_PAGES == pager_result ? BTREE_TABLE_FULL : BTREE_IO_ERROR;
+        return NULL;
+    }
+
+    *result = BTREE_OK;
+    return page;
 }
 
 static uint8_t node_type(const unsigned char *page)
@@ -987,6 +1005,10 @@ BTreeResult btree_flush(BTree *tree)
         return BTREE_INVALID_ARGUMENT;
     }
 
+    if (tree->txn_active) {
+        return BTREE_OK;
+    }
+
     BTreeResult metadata_result = write_metadata(tree);
     if (metadata_result != BTREE_OK) {
         return metadata_result;
@@ -1002,10 +1024,88 @@ BTreeResult btree_flush(BTree *tree)
     return BTREE_OK;
 }
 
+int btree_in_transaction(const BTree *tree)
+{
+    return tree != NULL && tree->txn_active;
+}
+
+BTreeResult btree_begin(BTree *tree)
+{
+    if (tree == NULL) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+
+    if (tree->txn_active) {
+        return BTREE_NESTED_TRANSACTION;
+    }
+
+    if (pager_txn_begin(tree->pager) != PAGER_OK) {
+        return BTREE_IO_ERROR;
+    }
+
+    tree->snap_root_page = tree->root_page;
+    tree->snap_row_count = tree->row_count;
+    tree->snap_freelist_head = tree->freelist_head;
+    tree->snap_freelist_count = tree->freelist_count;
+    tree->txn_active = 1;
+    return BTREE_OK;
+}
+
+BTreeResult btree_commit(BTree *tree)
+{
+    if (tree == NULL) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+
+    if (!tree->txn_active) {
+        return BTREE_NO_TRANSACTION;
+    }
+
+    BTreeResult metadata_result = write_metadata(tree);
+    if (metadata_result != BTREE_OK) {
+        return metadata_result;
+    }
+
+    if (pager_txn_finalize_journal(tree->pager) != PAGER_OK ||
+        pager_flush_dirty(tree->pager) != PAGER_OK ||
+        pager_txn_commit_finish(tree->pager) != PAGER_OK) {
+        return BTREE_IO_ERROR;
+    }
+
+    tree->txn_active = 0;
+    return BTREE_OK;
+}
+
+BTreeResult btree_rollback(BTree *tree)
+{
+    if (tree == NULL) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+
+    if (!tree->txn_active) {
+        return BTREE_NO_TRANSACTION;
+    }
+
+    if (pager_txn_rollback(tree->pager) != PAGER_OK) {
+        return BTREE_IO_ERROR;
+    }
+
+    tree->root_page = tree->snap_root_page;
+    tree->row_count = tree->snap_row_count;
+    tree->freelist_head = tree->snap_freelist_head;
+    tree->freelist_count = tree->snap_freelist_count;
+    tree->txn_active = 0;
+    return BTREE_OK;
+}
+
 BTreeResult btree_close(BTree *tree)
 {
     if (tree == NULL) {
         return BTREE_INVALID_ARGUMENT;
+    }
+
+    if (tree->txn_active) {
+        (void)btree_rollback(tree);
     }
 
     BTreeResult result = btree_flush(tree);
@@ -1881,6 +1981,10 @@ const char *btree_result_string(BTreeResult result)
         return "database file is corrupt";
     case BTREE_ROW_NOT_FOUND:
         return "row not found";
+    case BTREE_NESTED_TRANSACTION:
+        return "cannot start a transaction within a transaction";
+    case BTREE_NO_TRANSACTION:
+        return "no transaction is active";
     default:
         return "unknown error";
     }

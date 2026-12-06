@@ -65,7 +65,7 @@ On open, validation checks node types and counts, page references, parent pointe
 
 `src/pager.c` owns the database `FILE *`, tracks file length and page count, and keeps loaded pages in a growable array of page pointers that doubles on demand. Pages are allocated and loaded on demand. A flush writes an entire 4096 byte page and calls `fflush`.
 
-The pager does not implement a replacement policy, dirty page tracking, transactions, write ahead logging, or an operating system durability barrier such as `fsync`.
+The pager tracks dirty pages in a bitmap, retains the database filename, and owns the transaction journal described in the file format document. While a transaction is active, the first mutable hand out of a page that existed when the transaction began appends that page's before image to the journal; pages allocated during the transaction need no entry because recovery truncates the file back to its original page count. The pager never writes database pages during a transaction except inside the commit sequence, and a flush requested mid transaction is deferred. It does not implement a page replacement policy or a write ahead log.
 
 ## Page allocation and capacity
 
@@ -73,16 +73,16 @@ Page zero is reserved for metadata. Allocation pops the head of the freelist bef
 
 ## Persistence and error boundaries
 
-The B tree writes metadata and flushes loaded pages during explicit flush and close. The pager also attempts to flush loaded pages during close. A successful `fflush` is not a guarantee that data has reached stable storage after power loss or an operating system crash.
+Every mutating statement runs inside a transaction: an explicit one opened with BEGIN, or an implicit one the table layer opens and commits around a single statement. Beginning a transaction first flushes the loaded pages so the cache and the file agree on the baseline the journal protects. Commit finalizes the journal (entry count and checksum written and synced), writes the dirty pages, syncs the database file, and deletes the journal; the deletion is the commit point, and COMMIT reports success only after it. Rollback replays the journal restore routine shared with crash recovery and discards the page cache. A crash at any point resolves to exactly one of the two states, which the crash tests verify with forged journals and a killed shell process.
 
-The engine has no transaction boundary or rollback mechanism. A failed operation after mutating cached pages may leave the in memory state unsuitable for continued use. Failure atomicity must be designed and tested before stronger reliability claims are made.
+Durability rests on POSIX `fsync` of the journal, the database, and the containing directory at the points the commit sequence requires, and is claimed for POSIX builds. On other platforms the same code degrades to `fflush` only and makes no durability claim.
 
 ## Tests and build
 
-The Makefile builds the shell, database tests, pager tests, parser tests, and a benchmark. The database tests cover insertion, update, deletion with occupancy repair and page reuse, persistence, ordering, leaf splits, duplicate keys, lookup, row validation, a randomized mixed workload checked against an independent model, and selected malformed database structures. Parser tests cover supported commands, characterization of the grammar the tokenizer replaced, trailing input, and numeric overflow. Pager tests cover a basic page write and read round trip. A shell integration test checks oversized command handling and end to end transcripts for every verb.
+The Makefile builds the shell, database tests, pager tests, parser tests, and a benchmark. The database tests cover insertion, update, deletion with occupancy repair and page reuse, transactions, rollback, crash recovery, persistence, ordering, leaf splits, duplicate keys, lookup, row validation, a randomized mixed workload checked against an independent model, and selected malformed database structures. Parser tests cover supported commands, characterization of the grammar the tokenizer replaced, trailing input, and numeric overflow. Pager tests cover a basic page write and read round trip. A shell integration test checks oversized command handling and end to end transcripts for every verb.
 
 GitHub Actions runs the test suite, a strict warning build, a benchmark smoke test, and a test build with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Current boundaries
 
-The implementation does not provide variable length records, general SQL beyond the documented subset, multi row predicates for writes, transactions, rollback, WAL, crash recovery, concurrent access, or SQLite file compatibility.
+The implementation does not provide variable length records, general SQL beyond the documented subset, savepoints, a write ahead log, concurrent access, or SQLite file compatibility.

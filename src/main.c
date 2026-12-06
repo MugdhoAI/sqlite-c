@@ -21,6 +21,9 @@ static void print_help(void)
     puts("SELECT * FROM users;");
     puts("UPDATE users SET username = 'name' WHERE id = 1;");
     puts("DELETE FROM users WHERE id = 1;");
+    puts("BEGIN;");
+    puts("COMMIT;");
+    puts("ROLLBACK;");
 }
 
 static void print_rows(const Table *table)
@@ -126,16 +129,50 @@ int main(void)
             break;
         }
         case STATEMENT_UPDATE: {
-            SqliteResult result = table_update(table, &statement.row,
-                                               statement.update_username,
-                                               statement.update_email);
+            SqliteResult result;
+            if (statement.where_text_field > 0) {
+                result = table_update_where_text(
+                    table, &statement.row, statement.update_username,
+                    statement.update_email, statement.where_text_field,
+                    statement.where_text);
+            } else {
+                result = table_update(table, &statement.row, statement.update_username,
+                                      statement.update_email);
+            }
             if (result != SQLITE_OK) {
                 printf("error: %s\n", sqlite_result_string(result));
             }
             break;
         }
         case STATEMENT_DELETE: {
-            SqliteResult result = table_delete(table, statement.where_id);
+            SqliteResult result;
+            if (statement.where_text_field > 0) {
+                result = table_delete_where_text(table, statement.where_text_field,
+                                                 statement.where_text);
+            } else {
+                result = table_delete(table, statement.where_id);
+            }
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_BEGIN: {
+            SqliteResult result = table_begin(table);
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_COMMIT: {
+            SqliteResult result = table_commit(table);
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_ROLLBACK: {
+            SqliteResult result = table_rollback(table);
             if (result != SQLITE_OK) {
                 printf("error: %s\n", sqlite_result_string(result));
             }

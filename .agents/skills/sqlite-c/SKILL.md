@@ -54,7 +54,7 @@ See `docs/architecture.md` for the full verified architecture and `docs/file-for
 - Deletion maintains occupancy: a leaf below 7 rows or an internal node below 256 children is repaired by redistribution from a sibling or by merging, the repair cascades, single child nodes are collapsed, and a single child root is absorbed. The floor is a delete path guarantee, not a validity condition.
 - Page allocation pops the freelist before appending. The validator accounts for every page exactly once, as tree or freelist.
 - Supported SQL is INSERT (full and legacy short forms), SELECT all, by ID, or by a username or email equality predicate, UPDATE of username and/or email by ID, and DELETE by ID with a required WHERE clause.
-- The engine has no transactions, rollback, WAL, crash recovery, concurrency, or SQLite file compatibility.
+- The engine has transactions with a rollback journal, crash recovery, and multi row write predicates. It has no WAL, savepoints, concurrency, or SQLite file compatibility.
 - The table API reads through a scan cursor over the leaf chain; there is no in memory row copy.
 
 ## Engineering rules

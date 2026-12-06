@@ -11,13 +11,13 @@
   <img src="https://img.shields.io/badge/language-C11-00599C" alt="C11">
 </p>
 
-**sqlite-c** is a relational database engine built from scratch in C11, small enough to study end to end and complete enough to show how a real engine works: a multi level B-tree over fixed size pages, a hand written SQL parser, and its own persistent file format. It stores over 129,000 rows in a single table, a figure measured by its own scale tests, and every capability listed here is covered by the test suite.
+**sqlite-c** is a relational database engine built from scratch in C11, small enough to study end to end and complete enough to show how a real engine works: a multi level B-tree over fixed size pages, a hand written SQL parser, and its own persistent file format. Statements run inside transactions protected by a rollback journal, so a crash mid commit leaves the database fully before or fully after the change, never in between. It stores over 129,000 rows in a single table, a figure measured by its own scale tests, and every capability listed here is covered by the test suite.
 
 This project uses its own database file format. It is **not compatible with SQLite database files** and is not intended to replace SQLite. It exists to make the mechanisms inside SQLite class engines explicit, in code you can read in an afternoon.
 
 <table>
   <tr>
-    <td align="center" width="20%"><strong>SQL Support</strong><br><sub>INSERT, SELECT, UPDATE, DELETE, WHERE</sub></td>
+    <td align="center" width="20%"><strong>SQL Support</strong><br><sub>INSERT, SELECT, UPDATE, DELETE, transactions</sub></td>
     <td align="center" width="20%"><strong>B-Trees</strong><br><sub>Multi level, splits at any depth</sub></td>
     <td align="center" width="20%"><strong>Page Storage</strong><br><sub>4096-byte pages, up to 10,000 pages</sub></td>
     <td align="center" width="20%"><strong>Built-in Tests</strong><br><sub>Unit, scale and randomized model tests</sub></td>
@@ -64,6 +64,17 @@ db > SELECT * FROM users WHERE id = 2;
 db > DELETE FROM users WHERE id = 1;
 db > SELECT * FROM users;
 2 | bob | bob@newmail.com
+db > BEGIN;
+db > INSERT INTO users VALUES (3, 'carol', 'carol@example.com');
+db > ROLLBACK;
+db > SELECT * FROM users;
+2 | bob | bob@newmail.com
+db > BEGIN;
+db > INSERT INTO users VALUES (3, 'carol', 'carol@example.com');
+db > COMMIT;
+db > SELECT * FROM users;
+2 | bob | bob@newmail.com
+3 | carol | carol@example.com
 db > .btree
 ...
 db > .exit
@@ -73,6 +84,8 @@ db > .exit
 
 The database is persisted to `build/sqlite.db`, so data can be written, the process closed, and the database reopened later.
 
+Every statement runs inside a transaction. BEGIN, COMMIT and ROLLBACK group statements explicitly; a statement on its own is committed by itself. A rollback journal makes each commit atomic, and recovery at open resolves an interrupted commit, so the file always holds one complete state or the other. Durable commits cost real syncs to disk, so bulk loads belong inside one explicit transaction, the way the benchmark loads its rows.
+
 ![sqlite-c persistence demonstration](docs/images/persistence.png)
 
 ## What is implemented
@@ -80,11 +93,11 @@ The database is persisted to `build/sqlite.db`, so data can be written, the proc
 | Component | Implementation |
 | --- | --- |
 | Language | C11 |
-| SQL surface | INSERT and SELECT, including `WHERE id = ...` |
+| SQL surface | INSERT, SELECT, UPDATE and DELETE with id and text predicates, plus BEGIN, COMMIT and ROLLBACK |
 | Storage | Persistent fixed size pages |
 | Page size | 4096 bytes |
 | Index structure | Multi level B tree with leaf and internal pages |
-| Persistence | Database metadata and B tree pages flushed to disk |
+| Persistence | Journal protected commits, synced to disk, with crash recovery at open |
 | Shell | Interactive command line interface |
 | Validation | Row fields, duplicate keys, and persisted B tree structure |
 | Testing | Database, B tree, pager, and parser tests |
@@ -309,10 +322,10 @@ sqlite-c/
 
 The next meaningful extensions are:
 
-- Transactions and stronger durability guarantees
 - Benchmarking against SQLite with repeatable reporting
 - Variable length records, the open format v2 question
-- Multi row write predicates, which belong with transactions
+- Savepoints and nested transaction scopes
+- A write ahead log mode for concurrent readers
 - Tutorials and a contributor ecosystem
 - Additional indexes and query execution paths
 

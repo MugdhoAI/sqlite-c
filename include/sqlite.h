@@ -19,7 +19,9 @@ typedef enum {
     SQLITE_DUPLICATE_ID,
     SQLITE_ROW_NOT_FOUND,
     SQLITE_IO_ERROR,
-    SQLITE_CORRUPT
+    SQLITE_CORRUPT,
+    SQLITE_NESTED_TRANSACTION,
+    SQLITE_NO_TRANSACTION
 } SqliteResult;
 
 typedef struct {
@@ -37,7 +39,13 @@ SqliteResult table_flush(Table *table);
 void table_print_tree(const Table *table);
 
 SqliteResult table_insert(Table *table, const Row *row);
+SqliteResult table_begin(Table *table);
+SqliteResult table_commit(Table *table);
+SqliteResult table_rollback(Table *table);
 SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email);
+SqliteResult table_delete_where_text(Table *table, int field, const char *value);
+SqliteResult table_update_where_text(Table *table, const Row *changes, int set_username,
+                                     int set_email, int field, const char *value);
 SqliteResult table_delete(Table *table, int id);
 size_t table_size(const Table *table);
 SqliteResult table_find(const Table *table, int id, Row *row);

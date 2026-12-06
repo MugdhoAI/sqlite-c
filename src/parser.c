@@ -393,6 +393,35 @@ static int parse_update_assignment(Lexer *lexer, Statement *statement)
     return 1;
 }
 
+static int parse_where_clause(Lexer *lexer, Statement *statement)
+{
+    if (!expect_keyword(lexer, "where")) {
+        return 0;
+    }
+
+    if (word_is(lexer, "username") || word_is(lexer, "email")) {
+        statement->where_text_field = word_is(lexer, "username") ? 1 : 2;
+        lex_next(lexer);
+        if (!expect_kind(lexer, TOK_EQUALS) || lexer->kind != TOK_STRING) {
+            return 0;
+        }
+        memcpy(statement->where_text, lexer->text, lexer->length + 1U);
+        lex_next(lexer);
+        return 1;
+    }
+
+    if (!expect_keyword(lexer, "id") || !expect_kind(lexer, TOK_EQUALS)) {
+        return 0;
+    }
+
+    if (!parse_id_token(lexer, &statement->where_id)) {
+        return 0;
+    }
+    statement->row.id = statement->where_id;
+    lex_next(lexer);
+    return 1;
+}
+
 static int parse_update(Lexer *lexer, Statement *statement)
 {
     if (!expect_keyword(lexer, "users") || !expect_keyword(lexer, "set")) {
@@ -410,15 +439,9 @@ static int parse_update(Lexer *lexer, Statement *statement)
         }
     }
 
-    if (!expect_keyword(lexer, "where") || !expect_keyword(lexer, "id") ||
-        !expect_kind(lexer, TOK_EQUALS)) {
+    if (!parse_where_clause(lexer, statement)) {
         return 0;
     }
-
-    if (!parse_id_token(lexer, &statement->row.id)) {
-        return 0;
-    }
-    lex_next(lexer);
 
     if (!expect_end(lexer)) {
         return 0;
@@ -430,22 +453,33 @@ static int parse_update(Lexer *lexer, Statement *statement)
 
 static int parse_delete(Lexer *lexer, Statement *statement)
 {
-    if (!expect_keyword(lexer, "from") || !expect_keyword(lexer, "users") ||
-        !expect_keyword(lexer, "where") || !expect_keyword(lexer, "id") ||
-        !expect_kind(lexer, TOK_EQUALS)) {
+    if (!expect_keyword(lexer, "from") || !expect_keyword(lexer, "users")) {
         return 0;
     }
 
-    if (!parse_id_token(lexer, &statement->where_id)) {
+    if (!parse_where_clause(lexer, statement)) {
         return 0;
     }
-    lex_next(lexer);
 
     if (!expect_end(lexer)) {
         return 0;
     }
 
     statement->type = STATEMENT_DELETE;
+    return 1;
+}
+
+static int parse_txn_control(Lexer *lexer, Statement *statement, StatementType type)
+{
+    if (word_is(lexer, "transaction")) {
+        lex_next(lexer);
+    }
+
+    if (!expect_end(lexer)) {
+        return 0;
+    }
+
+    statement->type = type;
     return 1;
 }
 
@@ -489,6 +523,15 @@ ParserResult parse_statement(const char *input, Statement *statement)
     } else if (word_is(&lexer, "delete")) {
         lex_next(&lexer);
         parsed = parse_delete(&lexer, statement);
+    } else if (word_is(&lexer, "begin")) {
+        lex_next(&lexer);
+        parsed = parse_txn_control(&lexer, statement, STATEMENT_BEGIN);
+    } else if (word_is(&lexer, "commit")) {
+        lex_next(&lexer);
+        parsed = parse_txn_control(&lexer, statement, STATEMENT_COMMIT);
+    } else if (word_is(&lexer, "rollback")) {
+        lex_next(&lexer);
+        parsed = parse_txn_control(&lexer, statement, STATEMENT_ROLLBACK);
     }
 
     return parsed ? PARSER_OK : PARSER_SYNTAX_ERROR;

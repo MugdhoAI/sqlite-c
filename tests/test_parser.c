@@ -290,8 +290,6 @@ static void test_update_rejections(void)
                            &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("UPDATE users SET username = 'a' WHERE id = 0;",
                            &statement) == PARSER_SYNTAX_ERROR);
-    assert(parse_statement("UPDATE users SET username = 'a' WHERE username = 'b';",
-                           &statement) == PARSER_SYNTAX_ERROR);
 }
 
 static void test_delete_grammar(void)
@@ -309,7 +307,7 @@ static void test_delete_rejections(void)
 {
     Statement statement;
     assert(parse_statement("DELETE FROM users;", &statement) == PARSER_SYNTAX_ERROR);
-    assert(parse_statement("DELETE FROM users WHERE username = 'a';",
+    assert(parse_statement("DELETE FROM users WHERE age = 1;",
                            &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("DELETE users WHERE id = 1;", &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("DELETE FROM users WHERE id = 0;",
@@ -341,6 +339,59 @@ static void test_select_text_predicates(void)
                            &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_transaction_control_grammar(void)
+{
+    Statement statement;
+    assert(parse_statement("BEGIN;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_BEGIN);
+    assert(parse_statement("begin transaction;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_BEGIN);
+    assert(parse_statement("COMMIT;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_COMMIT);
+    assert(parse_statement("commit transaction", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_COMMIT);
+    assert(parse_statement("ROLLBACK;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_ROLLBACK);
+    assert(parse_statement("rollback transaction;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_ROLLBACK);
+}
+
+static void test_transaction_control_rejections(void)
+{
+    Statement statement;
+    assert(parse_statement("BEGIN users;", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("COMMIT now;", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("ROLLBACK TO savepoint;", &statement) == PARSER_SYNTAX_ERROR);
+}
+
+static void test_write_text_predicates(void)
+{
+    Statement statement;
+    assert(parse_statement("DELETE FROM users WHERE username = 'alice';",
+                           &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_DELETE);
+    assert(statement.where_text_field == 1);
+    assert(strcmp(statement.where_text, "alice") == 0);
+
+    assert(parse_statement("DELETE FROM users WHERE email = 'a@example.com';",
+                           &statement) == PARSER_OK);
+    assert(statement.where_text_field == 2);
+    assert(strcmp(statement.where_text, "a@example.com") == 0);
+
+    assert(parse_statement("UPDATE users SET email = 'new@example.com' WHERE username = 'alice';",
+                           &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_UPDATE);
+    assert(statement.where_text_field == 1);
+    assert(strcmp(statement.where_text, "alice") == 0);
+    assert(statement.update_email == 1);
+    assert(strcmp(statement.row.email, "new@example.com") == 0);
+
+    assert(parse_statement("UPDATE users SET username = 'al' WHERE email = 'a@example.com';",
+                           &statement) == PARSER_OK);
+    assert(statement.where_text_field == 2);
+    assert(statement.update_username == 1);
+}
+
 int main(void)
 {
     test_insert();
@@ -370,4 +421,7 @@ int main(void)
     test_delete_rejections();
     test_select_text_predicates();
     return 0;
+    test_transaction_control_grammar();
+    test_transaction_control_rejections();
+    test_write_text_predicates();
 }

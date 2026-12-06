@@ -13,7 +13,9 @@ typedef enum {
     BTREE_DUPLICATE_KEY,
     BTREE_TABLE_FULL,
     BTREE_CORRUPT,
-    BTREE_ROW_NOT_FOUND
+    BTREE_ROW_NOT_FOUND,
+    BTREE_NESTED_TRANSACTION,
+    BTREE_NO_TRANSACTION
 } BTreeResult;
 
 typedef struct BTree BTree;
@@ -21,6 +23,11 @@ typedef struct BTree BTree;
 BTree *btree_open(Pager *pager, BTreeResult *result);
 BTreeResult btree_close(BTree *tree);
 BTreeResult btree_flush(BTree *tree);
+
+BTreeResult btree_begin(BTree *tree);
+BTreeResult btree_commit(BTree *tree);
+BTreeResult btree_rollback(BTree *tree);
+int btree_in_transaction(const BTree *tree);
 
 BTreeResult btree_insert(BTree *tree, const Row *row);
 BTreeResult btree_update(BTree *tree, const Row *row);

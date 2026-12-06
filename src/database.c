@@ -41,6 +41,10 @@ static SqliteResult map_btree_result(BTreeResult result)
         return SQLITE_CORRUPT;
     case BTREE_ROW_NOT_FOUND:
         return SQLITE_ROW_NOT_FOUND;
+    case BTREE_NESTED_TRANSACTION:
+        return SQLITE_NESTED_TRANSACTION;
+    case BTREE_NO_TRANSACTION:
+        return SQLITE_NO_TRANSACTION;
     default:
         return SQLITE_IO_ERROR;
     }
@@ -136,6 +140,62 @@ void table_destroy(Table *table)
     }
 }
 
+static BTreeResult begin_autocommit(Table *table, int *started)
+{
+    *started = 0;
+    if (btree_in_transaction(table->tree)) {
+        return BTREE_OK;
+    }
+
+    BTreeResult result = btree_begin(table->tree);
+    if (result == BTREE_OK) {
+        *started = 1;
+    }
+
+    return result;
+}
+
+static SqliteResult finish_autocommit(Table *table, int started, BTreeResult op_result)
+{
+    if (!started) {
+        return map_btree_result(op_result);
+    }
+
+    if (op_result != BTREE_OK) {
+        (void)btree_rollback(table->tree);
+        return map_btree_result(op_result);
+    }
+
+    return map_btree_result(btree_commit(table->tree));
+}
+
+SqliteResult table_begin(Table *table)
+{
+    if (table == NULL || table->tree == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    return map_btree_result(btree_begin(table->tree));
+}
+
+SqliteResult table_commit(Table *table)
+{
+    if (table == NULL || table->tree == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    return map_btree_result(btree_commit(table->tree));
+}
+
+SqliteResult table_rollback(Table *table)
+{
+    if (table == NULL || table->tree == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    return map_btree_result(btree_rollback(table->tree));
+}
+
 SqliteResult table_insert(Table *table, const Row *row)
 {
     if (table == NULL || table->tree == NULL || row == NULL) {
@@ -154,7 +214,13 @@ SqliteResult table_insert(Table *table, const Row *row)
         return SQLITE_INVALID_EMAIL;
     }
 
-    return map_btree_result(btree_insert(table->tree, row));
+    int started = 0;
+    BTreeResult begun = begin_autocommit(table, &started);
+    if (begun != BTREE_OK) {
+        return map_btree_result(begun);
+    }
+
+    return finish_autocommit(table, started, btree_insert(table->tree, row));
 }
 
 SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email)
@@ -191,7 +257,139 @@ SqliteResult table_update(Table *table, const Row *row, int set_username, int se
         memcpy(merged.email, row->email, sizeof(merged.email));
     }
 
-    return map_btree_result(btree_update(table->tree, &merged));
+    int started = 0;
+    BTreeResult begun = begin_autocommit(table, &started);
+    if (begun != BTREE_OK) {
+        return map_btree_result(begun);
+    }
+
+    return finish_autocommit(table, started, btree_update(table->tree, &merged));
+}
+
+static SqliteResult collect_matching_ids(Table *table, int field, const char *value,
+                                         int **ids_out, size_t *count_out)
+{
+    *ids_out = NULL;
+    *count_out = 0;
+    size_t capacity = 0;
+
+    TableCursor *cursor = table_scan_begin(table);
+    if (cursor == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    Row row;
+    SqliteResult step;
+    while ((step = table_scan_next(cursor, &row)) == SQLITE_OK) {
+        const char *candidate = field == 1 ? row.username : row.email;
+        if (strcmp(candidate, value) != 0) {
+            continue;
+        }
+
+        if (*count_out == capacity) {
+            size_t new_capacity = capacity == 0U ? 16U : capacity * 2U;
+            int *grown = realloc(*ids_out, new_capacity * sizeof(*grown));
+            if (grown == NULL) {
+                free(*ids_out);
+                *ids_out = NULL;
+                table_scan_close(cursor);
+                return SQLITE_IO_ERROR;
+            }
+            *ids_out = grown;
+            capacity = new_capacity;
+        }
+
+        (*ids_out)[*count_out] = row.id;
+        ++(*count_out);
+    }
+
+    table_scan_close(cursor);
+    if (step != SQLITE_ROW_NOT_FOUND) {
+        free(*ids_out);
+        *ids_out = NULL;
+        return step;
+    }
+
+    return SQLITE_OK;
+}
+
+SqliteResult table_delete_where_text(Table *table, int field, const char *value)
+{
+    if (table == NULL || table->tree == NULL || (field != 1 && field != 2) ||
+        value == NULL) {
+        return SQLITE_INVALID_ID;
+    }
+
+    int *ids = NULL;
+    size_t count = 0;
+    SqliteResult collected = collect_matching_ids(table, field, value, &ids, &count);
+    if (collected != SQLITE_OK) {
+        return collected;
+    }
+
+    int started = 0;
+    BTreeResult begun = begin_autocommit(table, &started);
+    if (begun != BTREE_OK) {
+        free(ids);
+        return map_btree_result(begun);
+    }
+
+    BTreeResult op_result = BTREE_OK;
+    for (size_t i = 0; i < count; ++i) {
+        op_result = btree_delete(table->tree, ids[i]);
+        if (op_result != BTREE_OK) {
+            break;
+        }
+    }
+
+    free(ids);
+    return finish_autocommit(table, started, op_result);
+}
+
+SqliteResult table_update_where_text(Table *table, const Row *changes, int set_username,
+                                     int set_email, int field, const char *value)
+{
+    if (table == NULL || table->tree == NULL || changes == NULL ||
+        (field != 1 && field != 2) || value == NULL ||
+        (!set_username && !set_email)) {
+        return SQLITE_INVALID_ID;
+    }
+
+    int *ids = NULL;
+    size_t count = 0;
+    SqliteResult collected = collect_matching_ids(table, field, value, &ids, &count);
+    if (collected != SQLITE_OK) {
+        return collected;
+    }
+
+    int started = 0;
+    BTreeResult begun = begin_autocommit(table, &started);
+    if (begun != BTREE_OK) {
+        free(ids);
+        return map_btree_result(begun);
+    }
+
+    SqliteResult result = SQLITE_OK;
+    for (size_t i = 0; i < count; ++i) {
+        Row change = *changes;
+        change.id = ids[i];
+        result = table_update(table, &change, set_username, set_email);
+        if (result != SQLITE_OK) {
+            break;
+        }
+    }
+
+    free(ids);
+    if (!started) {
+        return result;
+    }
+
+    if (result != SQLITE_OK) {
+        (void)btree_rollback(table->tree);
+        return result;
+    }
+
+    return map_btree_result(btree_commit(table->tree));
 }
 
 SqliteResult table_delete(Table *table, int id)
@@ -200,7 +398,13 @@ SqliteResult table_delete(Table *table, int id)
         return SQLITE_INVALID_ID;
     }
 
-    return map_btree_result(btree_delete(table->tree, id));
+    int started = 0;
+    BTreeResult begun = begin_autocommit(table, &started);
+    if (begun != BTREE_OK) {
+        return map_btree_result(begun);
+    }
+
+    return finish_autocommit(table, started, btree_delete(table->tree, id));
 }
 
 size_t table_size(const Table *table)
@@ -276,6 +480,10 @@ const char *sqlite_result_string(SqliteResult result)
         return "database I/O error";
     case SQLITE_CORRUPT:
         return "database file is corrupt";
+    case SQLITE_NESTED_TRANSACTION:
+        return "cannot start a transaction within a transaction";
+    case SQLITE_NO_TRANSACTION:
+        return "no transaction is active";
     default:
         return "unknown error";
     }
