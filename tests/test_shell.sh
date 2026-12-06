@@ -99,3 +99,14 @@ if [ -f "$database-journal" ]; then
     exit 1
 fi
 rm -f "$database"
+
+rm -f "$database" "$database-journal"
+output=$(printf "INSERT INTO users VALUES (1, 'alice', 'alice@example.com');\nINSERT INTO users VALUES (2, 'bob', 'bob@example.com');\nINSERT INTO users VALUES (3, 'alice', 'alice2@example.com');\nUPDATE users SET email = 'team@example.com' WHERE username = 'alice';\nSELECT * FROM users;\nDELETE FROM users WHERE username = 'alice';\nSELECT * FROM users;\n.exit\n" | ./build/sqlite-c)
+printf '%s\n' "$output" | grep -q "1 | alice | team@example.com"
+printf '%s\n' "$output" | grep -q "3 | alice | team@example.com"
+printf '%s\n' "$output" | grep -q "2 | bob | bob@example.com"
+alice_lines=$(printf '%s\n' "$output" | grep -c "alice")
+[ "$alice_lines" -eq 2 ]
+lines=$(printf '%s\n' "$output" | grep -c "team@example.com")
+[ "$lines" -eq 2 ]
+rm -f "$database"

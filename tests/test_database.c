@@ -1755,6 +1755,101 @@ static void test_journal_with_bad_checksum_is_discarded(void)
     remove(filename);
 }
 
+static void test_delete_where_text_removes_all_matches(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    const char *names[6] = {"alice", "bob", "alice", "carol", "alice", "bob"};
+    for (int id = 1; id <= 6; ++id) {
+        Row row = txn_row(id, names[id - 1]);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    assert(table_delete_where_text(table, 1, "alice") == SQLITE_OK);
+    assert(table_size(table) == 3U);
+    Row found;
+    assert(table_find(table, 1, &found) == SQLITE_ROW_NOT_FOUND);
+    assert(table_find(table, 2, &found) == SQLITE_OK);
+    assert(table_find(table, 4, &found) == SQLITE_OK);
+    assert(table_find(table, 6, &found) == SQLITE_OK);
+
+    assert(table_delete_where_text(table, 2, "nobody@example.com") == SQLITE_OK);
+    assert(table_size(table) == 3U);
+
+    assert(table_delete_where_text(table, 2, "bob@example.com") == SQLITE_OK);
+    assert(table_size(table) == 1U);
+    assert(table_find(table, 4, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "carol") == 0);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_update_where_text_updates_all_matches(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    const char *names[4] = {"alice", "bob", "alice", "alice"};
+    for (int id = 1; id <= 4; ++id) {
+        Row row = txn_row(id, names[id - 1]);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    Row changes = {0};
+    snprintf(changes.email, sizeof(changes.email), "team@example.com");
+    assert(table_update_where_text(table, &changes, 0, 1, 1, "alice") == SQLITE_OK);
+
+    Row found;
+    for (int id = 1; id <= 4; ++id) {
+        assert(table_find(table, id, &found) == SQLITE_OK);
+        if (id == 2) {
+            assert(strcmp(found.email, "bob@example.com") == 0);
+        } else {
+            assert(strcmp(found.email, "team@example.com") == 0);
+        }
+    }
+
+    assert(table_update_where_text(table, &changes, 0, 1, 1, "nobody") == SQLITE_OK);
+    assert(table_size(table) == 4U);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_multi_row_delete_rolls_back_atomically(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 5; ++id) {
+        Row row = txn_row(id, "alice");
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_delete_where_text(table, 1, "alice") == SQLITE_OK);
+    assert(table_size(table) == 0U);
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_size(table) == 5U);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -1804,4 +1899,7 @@ int main(void)
     test_recovery_restores_torn_page_from_journal();
     test_unfinished_journal_is_discarded();
     test_journal_with_bad_checksum_is_discarded();
+    test_delete_where_text_removes_all_matches();
+    test_update_where_text_updates_all_matches();
+    test_multi_row_delete_rolls_back_atomically();
 }
