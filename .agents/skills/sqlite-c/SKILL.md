@@ -44,17 +44,17 @@ See `docs/architecture.md` for the full verified architecture and `docs/file-for
 
 - C11.
 - 4096 byte pages.
-- 100 pages maximum, including metadata page zero.
+- 10,000 pages maximum, including metadata page zero (an implementation limit, not a format field).
 - Page zero stores magic, format version, root page number, and row count.
 - Rows have a positive integer ID, username buffer of 33 bytes, and email buffer of 256 bytes.
 - Persisted row cells occupy 293 bytes.
 - Leaf pages have a 16 byte header and hold at most 13 rows.
 - Internal pages have a 16 byte header and 8 byte child/separator cells.
-- The B tree supports a root and leaf children only. Internal node splitting is not implemented.
+- The B tree is multi level: internal nodes split, the root page never moves, and splits reserve their pages before mutating so a failed insert changes nothing.
 - Page allocation appends using the pager page count. There is no page reuse.
 - Supported SQL is INSERT, SELECT all, and SELECT by ID. A legacy short INSERT form remains.
 - The engine has no transactions, rollback, WAL, crash recovery, concurrency, or SQLite file compatibility.
-- The table API keeps an in memory ordered row array in addition to the persistent B tree.
+- The table API reads through a scan cursor over the leaf chain; there is no in memory row copy.
 
 ## Engineering rules
 

@@ -38,8 +38,13 @@ void table_print_tree(const Table *table);
 
 SqliteResult table_insert(Table *table, const Row *row);
 size_t table_size(const Table *table);
-const Row *table_row_at(const Table *table, size_t index);
 SqliteResult table_find(const Table *table, int id, Row *row);
+
+typedef struct TableCursor TableCursor;
+
+TableCursor *table_scan_begin(const Table *table);
+SqliteResult table_scan_next(TableCursor *cursor, Row *row);
+void table_scan_close(TableCursor *cursor);
 
 const char *sqlite_result_string(SqliteResult result);
 

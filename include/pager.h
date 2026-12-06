@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 #define PAGE_SIZE 4096
-#define TABLE_MAX_PAGES 100
+#define TABLE_MAX_PAGES 10000
 
 typedef enum {
     PAGER_OK = 0,
@@ -19,7 +19,8 @@ typedef struct {
     FILE *file;
     size_t file_length;
     size_t num_pages;
-    void *pages[TABLE_MAX_PAGES];
+    void **pages;
+    size_t pages_capacity;
 } Pager;
 
 Pager *pager_open(const char *filename, PagerResult *result);

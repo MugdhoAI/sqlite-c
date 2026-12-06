@@ -257,9 +257,51 @@ static void test_pager_open_rejects_missing_directory(void)
     assert(result == PAGER_IO_ERROR);
 }
 
+static void test_pager_cache_grows_on_demand(void)
+{
+    const char *filename = "build/test_pager_growth.db";
+
+    remove(filename);
+
+    PagerResult result;
+    Pager *pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    assert(result == PAGER_OK);
+    assert(pager->pages_capacity == 16U);
+
+    unsigned char *page = pager_get_page(pager, 0, &result);
+    assert(page != NULL);
+    const char marker[] = "first page";
+    memcpy(page, marker, sizeof(marker));
+    assert(pager_flush(pager, 0) == PAGER_OK);
+
+    unsigned char *far_page = pager_get_page(pager, TABLE_MAX_PAGES - 1U, &result);
+    assert(far_page != NULL);
+    assert(result == PAGER_OK);
+    assert(pager->pages_capacity > TABLE_MAX_PAGES - 1U);
+    for (size_t i = 0; i < PAGE_SIZE; ++i) {
+        assert(far_page[i] == 0U);
+    }
+
+    page = pager_get_page(pager, 0, &result);
+    assert(page != NULL);
+    assert(memcmp(page, marker, sizeof(marker)) == 0);
+
+    assert(pager_close(pager) == PAGER_OK);
+
+    pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    page = pager_get_page(pager, 0, &result);
+    assert(page != NULL);
+    assert(memcmp(page, marker, sizeof(marker)) == 0);
+    assert(pager_close(pager) == PAGER_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_pager_round_trip();
+    test_pager_cache_grows_on_demand();
     test_pager_multiple_pages_round_trip();
     test_pager_new_pages_are_zero_filled();
     test_pager_get_page_rejects_null_result();

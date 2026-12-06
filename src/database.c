@@ -5,13 +5,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TABLE_ROW_CAPACITY (TABLE_MAX_PAGES * 13U)
-
 struct Table {
     Pager *pager;
     BTree *tree;
-    Row *rows;
-    size_t size;
+};
+
+struct TableCursor {
+    BTreeCursor *inner;
 };
 
 static int valid_text(const char *value, size_t buffer_size, size_t max_length)
@@ -28,20 +28,22 @@ static int valid_text(const char *value, size_t buffer_size, size_t max_length)
     return length < buffer_size && length <= max_length;
 }
 
-static Table *allocate_table(void)
+static SqliteResult map_btree_result(BTreeResult result)
 {
-    Table *table = calloc(1, sizeof(*table));
-    if (table == NULL) {
-        return NULL;
+    switch (result) {
+    case BTREE_OK:
+        return SQLITE_OK;
+    case BTREE_DUPLICATE_KEY:
+        return SQLITE_DUPLICATE_ID;
+    case BTREE_TABLE_FULL:
+        return SQLITE_TABLE_FULL;
+    case BTREE_CORRUPT:
+        return SQLITE_CORRUPT;
+    case BTREE_ROW_NOT_FOUND:
+        return SQLITE_ROW_NOT_FOUND;
+    default:
+        return SQLITE_IO_ERROR;
     }
-
-    table->rows = calloc(TABLE_ROW_CAPACITY, sizeof(*table->rows));
-    if (table->rows == NULL) {
-        free(table);
-        return NULL;
-    }
-
-    return table;
 }
 
 Table *table_open(const char *filename, SqliteResult *result)
@@ -69,7 +71,7 @@ Table *table_open(const char *filename, SqliteResult *result)
         return NULL;
     }
 
-    Table *table = allocate_table();
+    Table *table = calloc(1, sizeof(*table));
     if (table == NULL) {
         pager_close(pager);
         *result = SQLITE_IO_ERROR;
@@ -80,7 +82,6 @@ Table *table_open(const char *filename, SqliteResult *result)
     BTree *tree = btree_open(pager, &tree_result);
     if (tree == NULL) {
         pager_close(pager);
-        free(table->rows);
         free(table);
         *result = tree_result == BTREE_CORRUPT ? SQLITE_CORRUPT : SQLITE_IO_ERROR;
         return NULL;
@@ -88,25 +89,6 @@ Table *table_open(const char *filename, SqliteResult *result)
 
     table->pager = pager;
     table->tree = tree;
-
-    BTreeResult read_result =
-        btree_read_all(tree, table->rows, TABLE_ROW_CAPACITY, &table->size);
-    if (read_result != BTREE_OK) {
-        table_destroy(table);
-        switch (read_result) {
-        case BTREE_CORRUPT:
-            *result = SQLITE_CORRUPT;
-            break;
-        case BTREE_TABLE_FULL:
-            *result = SQLITE_TABLE_FULL;
-            break;
-        default:
-            *result = SQLITE_IO_ERROR;
-            break;
-        }
-        return NULL;
-    }
-
     return table;
 }
 
@@ -143,7 +125,6 @@ SqliteResult table_close(Table *table)
     }
     table->pager = NULL;
 
-    free(table->rows);
     free(table);
     return result;
 }
@@ -173,52 +154,12 @@ SqliteResult table_insert(Table *table, const Row *row)
         return SQLITE_INVALID_EMAIL;
     }
 
-    if (table->size >= TABLE_ROW_CAPACITY) {
-        return SQLITE_TABLE_FULL;
-    }
-
-    BTreeResult result = btree_insert(table->tree, row);
-    if (result != BTREE_OK) {
-        switch (result) {
-        case BTREE_DUPLICATE_KEY:
-            return SQLITE_DUPLICATE_ID;
-        case BTREE_TABLE_FULL:
-            return SQLITE_TABLE_FULL;
-        case BTREE_IO_ERROR:
-            return SQLITE_IO_ERROR;
-        case BTREE_CORRUPT:
-            return SQLITE_CORRUPT;
-        default:
-            return SQLITE_INVALID_ID;
-        }
-    }
-
-    size_t insert_at = 0;
-    while (insert_at < table->size && table->rows[insert_at].id < row->id) {
-        ++insert_at;
-    }
-
-    for (size_t i = table->size; i > insert_at; --i) {
-        table->rows[i] = table->rows[i - 1U];
-    }
-
-    table->rows[insert_at] = *row;
-    ++table->size;
-    return SQLITE_OK;
+    return map_btree_result(btree_insert(table->tree, row));
 }
 
 size_t table_size(const Table *table)
 {
-    return table == NULL ? 0U : table->size;
-}
-
-const Row *table_row_at(const Table *table, size_t index)
-{
-    if (table == NULL || index >= table->size) {
-        return NULL;
-    }
-
-    return &table->rows[index];
+    return table == NULL ? 0U : btree_size(table->tree);
 }
 
 SqliteResult table_find(const Table *table, int id, Row *row)
@@ -227,20 +168,44 @@ SqliteResult table_find(const Table *table, int id, Row *row)
         return SQLITE_INVALID_ID;
     }
 
-    BTreeResult result = btree_find(table->tree, id, row);
-    if (result == BTREE_OK) {
-        return SQLITE_OK;
+    return map_btree_result(btree_find(table->tree, id, row));
+}
+
+TableCursor *table_scan_begin(const Table *table)
+{
+    if (table == NULL || table->tree == NULL) {
+        return NULL;
     }
 
-    switch (result) {
-    case BTREE_ROW_NOT_FOUND:
-        return SQLITE_ROW_NOT_FOUND;
-    case BTREE_CORRUPT:
-        return SQLITE_CORRUPT;
-    case BTREE_TABLE_FULL:
-        return SQLITE_TABLE_FULL;
-    default:
-        return SQLITE_IO_ERROR;
+    TableCursor *cursor = calloc(1, sizeof(*cursor));
+    if (cursor == NULL) {
+        return NULL;
+    }
+
+    BTreeResult result;
+    cursor->inner = btree_scan_begin(table->tree, &result);
+    if (cursor->inner == NULL) {
+        free(cursor);
+        return NULL;
+    }
+
+    return cursor;
+}
+
+SqliteResult table_scan_next(TableCursor *cursor, Row *row)
+{
+    if (cursor == NULL || row == NULL) {
+        return SQLITE_INVALID_ID;
+    }
+
+    return map_btree_result(btree_scan_next(cursor->inner, row));
+}
+
+void table_scan_close(TableCursor *cursor)
+{
+    if (cursor != NULL) {
+        btree_scan_close(cursor->inner);
+        free(cursor);
     }
 }
 

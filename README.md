@@ -77,7 +77,7 @@ The database is persisted to `build/sqlite.db`, so data can be written, the proc
 | SQL surface | INSERT and SELECT, including `WHERE id = ...` |
 | Storage | Persistent fixed size pages |
 | Page size | 4096 bytes |
-| Index structure | B tree with leaf pages and an internal root |
+| Index structure | Multi level B tree with leaf and internal pages |
 | Persistence | Database metadata and B tree pages flushed to disk |
 | Shell | Interactive command line interface |
 | Validation | Row fields, duplicate keys, and persisted B tree structure |
@@ -85,7 +85,7 @@ The database is persisted to `build/sqlite.db`, so data can be written, the proc
 | Benchmarking | 1,000 row insertion benchmark |
 | CI | Strict compiler warnings, benchmark smoke test, ASan and UBSan |
 
-The current storage design supports up to 100 pages. Internal node splitting beyond the current root is intentionally deferred until the page capacity model is expanded.
+The storage design supports up to 10,000 pages and a multi level B tree: internal nodes split, the tree grows one level at a time at the root, and inserts reserve the pages a split cascade needs before changing anything, so a failed insert never leaves a partial split behind. Measured with ascending inserts on the development machine, a database holds 129,480 rows before reporting table full.
 
 ## Architecture
 

@@ -8,7 +8,7 @@
 - Page numbers: zero based.
 - Page zero: metadata.
 - Pages one and above: B tree nodes.
-- Maximum page count: 100, including page zero.
+- Maximum page count: 10,000, including page zero. This is an implementation limit, not a format field, so raising it does not change the format.
 - Integer encoding: unsigned 32 bit little endian for persisted IDs, pointers, counts, and metadata values.
 - Allocation: append only. There is no free page list or page reuse.
 - Format version: 1.
@@ -68,7 +68,7 @@ Cells begin at offset 16. Each cell is 8 bytes:
 
 A separator key is the maximum key stored in the child referenced by that cell. The rightmost child has no separator cell of its own.
 
-The page layout can physically hold up to 510 cells. The current implementation does not split internal nodes, so practical tree growth is limited by the root's ability to accept additional leaf children and by the 100 page database limit.
+The page layout can physically hold up to 510 cells. Internal nodes split when full, so the tree grows to any depth; the format itself sets no depth limit.
 
 ## Tree invariants checked on open
 
