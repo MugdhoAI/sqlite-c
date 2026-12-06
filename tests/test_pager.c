@@ -228,12 +228,43 @@ static void test_pager_get_page_rejects_null_result(void)
     remove(filename);
 }
 
+static void test_pager_flush_reports_write_failure(void)
+{
+    FILE *probe = fopen("/dev/full", "r+b");
+    if (probe == NULL) {
+        return;
+    }
+    fclose(probe);
+
+    PagerResult result;
+    Pager *pager = pager_open("/dev/full", &result);
+    assert(pager != NULL);
+    assert(result == PAGER_OK);
+
+    unsigned char *page = pager_get_page(pager, 0, &result);
+    assert(page != NULL);
+    memset(page, 0xAB, PAGE_SIZE);
+
+    assert(pager_flush(pager, 0) == PAGER_IO_ERROR);
+    assert(pager_close(pager) == PAGER_IO_ERROR);
+}
+
+static void test_pager_open_rejects_missing_directory(void)
+{
+    PagerResult result = PAGER_OK;
+    Pager *pager = pager_open("build/no_such_dir/x.db", &result);
+    assert(pager == NULL);
+    assert(result == PAGER_IO_ERROR);
+}
+
 int main(void)
 {
     test_pager_round_trip();
     test_pager_multiple_pages_round_trip();
     test_pager_new_pages_are_zero_filled();
     test_pager_get_page_rejects_null_result();
+    test_pager_flush_reports_write_failure();
+    test_pager_open_rejects_missing_directory();
     test_partial_page_files_are_rejected();
     test_pager_rejects_out_of_range_pages();
     test_pager_flush_rejects_invalid_arguments();
