@@ -194,6 +194,15 @@ SqliteResult table_update(Table *table, const Row *row, int set_username, int se
     return map_btree_result(btree_update(table->tree, &merged));
 }
 
+SqliteResult table_delete(Table *table, int id)
+{
+    if (table == NULL || table->tree == NULL || id <= 0) {
+        return SQLITE_INVALID_ID;
+    }
+
+    return map_btree_result(btree_delete(table->tree, id));
+}
+
 size_t table_size(const Table *table)
 {
     return table == NULL ? 0U : btree_size(table->tree);

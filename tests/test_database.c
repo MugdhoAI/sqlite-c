@@ -846,6 +846,208 @@ static void test_update_in_deep_tree(void)
     remove(filename);
 }
 
+static void assert_scan_ids(Table *table, const int *expected, int expected_count)
+{
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+
+    int seen = 0;
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        assert(seen < expected_count);
+        assert(row.id == expected[seen]);
+        ++seen;
+    }
+
+    table_scan_close(cursor);
+    assert(seen == expected_count);
+}
+
+static void read_freelist(const char *filename, uint32_t *head, uint32_t *count)
+{
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+
+    unsigned char bytes[8];
+    assert(fseek(file, 16L, SEEK_SET) == 0);
+    assert(fread(bytes, 1, sizeof(bytes), file) == sizeof(bytes));
+    fclose(file);
+
+    *head = (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8U) |
+            ((uint32_t)bytes[2] << 16U) | ((uint32_t)bytes[3] << 24U);
+    *count = (uint32_t)bytes[4] | ((uint32_t)bytes[5] << 8U) |
+             ((uint32_t)bytes[6] << 16U) | ((uint32_t)bytes[7] << 24U);
+}
+
+static void test_delete_basic(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 5; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    assert(table_delete(table, 3) == SQLITE_OK);
+    assert(table_size(table) == 4U);
+
+    Row found;
+    assert(table_find(table, 3, &found) == SQLITE_ROW_NOT_FOUND);
+    assert(table_delete(table, 3) == SQLITE_ROW_NOT_FOUND);
+    assert(table_delete(table, 99) == SQLITE_ROW_NOT_FOUND);
+    assert(table_delete(table, 0) == SQLITE_INVALID_ID);
+
+    const int expected[] = {1, 2, 4, 5};
+    assert_scan_ids(table, expected, 4);
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert_scan_ids(table, expected, 4);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_delete_redistributes_then_merges(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 27; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    for (int id = 14; id <= 20; ++id) {
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+
+    const int after_redistribute[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                                      11, 12, 13, 21, 22, 23, 24, 25, 26, 27};
+    assert_scan_ids(table, after_redistribute, 20);
+    assert(table_size(table) == 20U);
+    assert(table_close(table) == SQLITE_OK);
+
+    uint32_t head = 99U;
+    uint32_t count = 99U;
+    read_freelist(filename, &head, &count);
+    assert(head == 0U);
+    assert(count == 0U);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_delete(table, 27) == SQLITE_OK);
+
+    const int after_merge[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                               11, 12, 13, 21, 22, 23, 24, 25, 26};
+    assert_scan_ids(table, after_merge, 19);
+    assert(table_close(table) == SQLITE_OK);
+
+    read_freelist(filename, &head, &count);
+    assert(head != 0U);
+    assert(count == 1U);
+    remove(filename);
+}
+
+static void test_delete_merges_and_absorbs_root(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 14; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    assert(table_delete(table, 14) == SQLITE_OK);
+    assert(table_size(table) == 13U);
+    assert_ids_in_order(table, 13);
+    assert(table_close(table) == SQLITE_OK);
+
+    uint32_t head = 0U;
+    uint32_t count = 0U;
+    read_freelist(filename, &head, &count);
+    assert(count == 2U);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert_ids_in_order(table, 13);
+
+    Row row = make_row(14);
+    assert(table_insert(table, &row) == SQLITE_OK);
+    assert_ids_in_order(table, 14);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_delete_everything_from_deep_tree(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 2000; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    for (int i = 0; i < 1000; ++i) {
+        int id = (i * 37) % 2000 + 1;
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+    assert(table_size(table) == 1000U);
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 1000U);
+
+    for (int i = 1000; i < 2000; ++i) {
+        int id = (i * 37) % 2000 + 1;
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+    assert(table_size(table) == 0U);
+
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+    Row row;
+    assert(table_scan_next(cursor, &row) == SQLITE_ROW_NOT_FOUND);
+    table_scan_close(cursor);
+    assert(table_close(table) == SQLITE_OK);
+
+    uint32_t head = 0U;
+    uint32_t count = 0U;
+    read_freelist(filename, &head, &count);
+    assert(head != 0U);
+    assert(count > 100U);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    for (int id = 1; id <= 5; ++id) {
+        Row fresh = make_row(id);
+        assert(table_insert(table, &fresh) == SQLITE_OK);
+    }
+    assert_ids_in_order(table, 5);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -879,4 +1081,8 @@ int main(void)
     test_update_row();
     test_update_missing_and_invalid();
     test_update_in_deep_tree();
+    test_delete_basic();
+    test_delete_redistributes_then_merges();
+    test_delete_merges_and_absorbs_root();
+    test_delete_everything_from_deep_tree();
 }

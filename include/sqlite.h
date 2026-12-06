@@ -38,6 +38,7 @@ void table_print_tree(const Table *table);
 
 SqliteResult table_insert(Table *table, const Row *row);
 SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email);
+SqliteResult table_delete(Table *table, int id);
 size_t table_size(const Table *table);
 SqliteResult table_find(const Table *table, int id, Row *row);
 
