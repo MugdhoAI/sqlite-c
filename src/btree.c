@@ -77,6 +77,11 @@ static unsigned char *page_for(BTree *tree, uint32_t page_number, BTreeResult *r
         return NULL;
     }
 
+    if (pager_mark_write(tree->pager, page_number, page) != PAGER_OK) {
+        *result = BTREE_IO_ERROR;
+        return NULL;
+    }
+
     *result = BTREE_OK;
     return page;
 }
@@ -84,7 +89,15 @@ static unsigned char *page_for(BTree *tree, uint32_t page_number, BTreeResult *r
 static const unsigned char *const_page_for(const BTree *tree, uint32_t page_number,
                                            BTreeResult *result)
 {
-    return page_for((BTree *)tree, page_number, result);
+    PagerResult pager_result;
+    const unsigned char *page = pager_get_page(tree->pager, page_number, &pager_result);
+    if (page == NULL) {
+        *result = PAGER_OUT_OF_PAGES == pager_result ? BTREE_TABLE_FULL : BTREE_IO_ERROR;
+        return NULL;
+    }
+
+    *result = BTREE_OK;
+    return page;
 }
 
 static uint8_t node_type(const unsigned char *page)
