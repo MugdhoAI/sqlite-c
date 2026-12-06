@@ -43,31 +43,31 @@ The parser returns a typed `Statement`. It does not access storage.
 
 `src/database.c` exposes the public `Table` interface declared in `include/sqlite.h`.
 
-Responsibilities include validating row fields, opening and closing the pager and B tree, translating storage errors, maintaining an ordered in memory row array, and exposing insert, lookup, iteration, flush, and close operations.
+Responsibilities include validating row fields, opening and closing the pager and B tree, translating storage errors, and exposing insert, lookup, cursor based iteration, flush, and close operations.
 
-The B tree is the persistent source of truth. The in memory row array is a second representation used by the table iteration API. It is allocated with a fixed capacity of `TABLE_MAX_PAGES * 13` rows and rebuilt from the B tree on open.
+The B tree is the only representation of the stored rows. Table iteration runs through a scan cursor over the leaf chain, so opening a database does not load rows into memory and inserts do not maintain a second copy.
 
 ## B tree
 
 `src/btree.c` stores rows in sorted leaf pages. Internal pages store child page numbers and separator keys. A separator is the maximum key in the child to its left.
 
-The current tree has at most two levels: one internal root and its leaf children. When the initial root leaf splits, the original root page is converted into an internal root and the old leaf contents are copied to a newly allocated child page. Later leaf splits add another child to that root.
+The tree grows to any depth. When the initial root leaf splits, the original root page is converted into an internal root and the old leaf contents are copied to a newly allocated child page. Later, any full node on the insertion path can split: leaf splits add a child to the parent, internal splits divide a node's children between two nodes, and a full root splits into two new child pages while the root page itself is rewritten in place, so the root page number never changes.
 
-Internal node splitting and deeper levels are not implemented. A full internal root would cause insertion to return a capacity error, but the 100 page limit is always reached first in practice, so the page limit is the binding constraint.
+Splits are failure atomic. Before a split cascade begins, the insert counts the pages the worst case cascade needs and refuses with a capacity error if they do not fit, so a failed insert leaves the tree exactly as it was.
 
 Leaf pages are linked in key order. Full table reads start at the leftmost leaf and follow this linked list. Point lookup descends from the root using separator keys.
 
-On open, validation checks node types and counts, page references, parent pointers, key ordering, separator values, leaf chain order, reachability of allocated pages, and the metadata row count. This is meaningful structural validation, not a guarantee that every possible malformed byte sequence or corrupt row field will be detected.
+On open, validation checks node types and counts, page references, parent pointers, key ordering, separator values, that every leaf sits at the same depth, leaf chain order, reachability of allocated pages, and the metadata row count. This is meaningful structural validation, not a guarantee that every possible malformed byte sequence or corrupt row field will be detected.
 
 ## Pager
 
-`src/pager.c` owns the database `FILE *`, tracks file length and page count, and keeps loaded pages in a fixed array of 100 page pointers. Pages are allocated and loaded on demand. A flush writes an entire 4096 byte page and calls `fflush`.
+`src/pager.c` owns the database `FILE *`, tracks file length and page count, and keeps loaded pages in a growable array of page pointers that doubles on demand. Pages are allocated and loaded on demand. A flush writes an entire 4096 byte page and calls `fflush`.
 
 The pager does not implement a replacement policy, dirty page tracking, transactions, write ahead logging, or an operating system durability barrier such as `fsync`.
 
 ## Page allocation and capacity
 
-Page zero is reserved for metadata. B tree pages are allocated by taking the current pager page count and appending a page. There is no free list or page reuse. The total database limit is 100 pages, including metadata.
+Page zero is reserved for metadata. B tree pages are allocated by taking the current pager page count and appending a page. There is no free list or page reuse. The total database limit is 10,000 pages, including metadata. Measured with ascending inserts, that holds 129,480 rows; the exact count depends on the insertion order because it follows the split pattern.
 
 ## Persistence and error boundaries
 
