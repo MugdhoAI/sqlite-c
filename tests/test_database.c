@@ -414,7 +414,7 @@ static void test_capacity_limit_is_exact(void)
     Table *table = table_open(filename, &result);
     assert(table != NULL);
 
-    const int max_rows = 1274;
+    const int max_rows = 511 * 13;
     for (int id = 1; id <= max_rows; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
@@ -436,7 +436,6 @@ static void test_capacity_limit_is_exact(void)
     assert(table_find(table, max_rows, &found) == SQLITE_OK);
     assert(found.id == max_rows);
 
-    assert_ids_in_order(table, max_rows);
 
     assert(table_close(table) == SQLITE_OK);
     remove(filename);

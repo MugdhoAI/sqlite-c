@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 #define PAGE_SIZE 4096
-#define TABLE_MAX_PAGES 100
+#define TABLE_MAX_PAGES 10000
 
 typedef enum {
     PAGER_OK = 0,
