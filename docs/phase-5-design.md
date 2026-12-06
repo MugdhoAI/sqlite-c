@@ -1,6 +1,6 @@
 # Phase 5 Design: Transactions and Durability
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented. Shipped in the Phase 5 pull request, with the full test suite and the sanitizer build green.
 **Date:** 2026-12-06
 **Depends on:** `docs/assessment.md` (Phase 1), `docs/phase-3-design.md` and `docs/phase-4-design.md` (implemented).
 **Format impact:** None on the database file. The journal is a sidecar file next to the database; format version stays 1.
@@ -96,3 +96,11 @@ No concurrency or locking between processes, no savepoints, no WAL mode, no form
 - The single choke point claim (D3) is the load bearing assumption. If any code path mutates a page obtained read only, journaling misses it and atomicity has a hole. The mitigation is the audit in step 1 plus the crash tests in step 4, which fail loudly if a before image is missing.
 - Per statement autocommit makes every statement pay the commit syncs. That is the honest price of durability, and it is what SQLite charges too; bulk work belongs inside an explicit BEGIN, which the documentation must say.
 - Directory sync and file truncation are the two least portable operations used. Both sit behind the pager's platform guard, and the degraded behavior is documented rather than silent.
+
+## Implementation notes
+
+Three details were settled by the code and the tests rather than by this document, and are recorded here so the design matches what shipped:
+
+- **Baseline flush at BEGIN.** A transaction can begin while earlier work still sits unflushed in the page cache (a brand new database is the sharp case: its metadata and root pages exist only in memory). Beginning a transaction therefore flushes the loaded pages first, so the file on disk is exactly the baseline the journal's original page count describes. Without it, rollback restored a page count the file had never had.
+- **Rollback mechanics.** An explicit rollback reaches the restore routine with an unfinalized journal, which the routine correctly treats as nothing to replay; the rollback itself is carried by discarding the page cache and restoring the B-tree struct snapshot. The replay path does its real work after a crash mid commit and after a failed commit, where the journal is finalized and database pages may already be written. Both paths run the same routine, as D4 intended.
+- **Durable commits are priced honestly.** A commit costs several `fsync` operations (measured at about 10 ms per write and sync on the development VM's storage), so bulk loads belong inside one explicit transaction. The scale tests and the benchmark were restructured to do exactly that, which is also the guidance the README gives users.

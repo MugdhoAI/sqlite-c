@@ -20,6 +20,13 @@ int main(void)
 
     clock_t start = clock();
 
+    if (table_begin(table) != SQLITE_OK) {
+        fputs("benchmark begin failed\n", stderr);
+        table_destroy(table);
+        remove(filename);
+        return 1;
+    }
+
     for (int id = 1; id <= BENCHMARK_ROWS; ++id) {
         Row row = {0};
         row.id = id;
@@ -36,8 +43,8 @@ int main(void)
         }
     }
 
-    if (table_flush(table) != SQLITE_OK) {
-        fputs("benchmark flush failed\n", stderr);
+    if (table_commit(table) != SQLITE_OK) {
+        fputs("benchmark commit failed\n", stderr);
         table_destroy(table);
         remove(filename);
         return 1;

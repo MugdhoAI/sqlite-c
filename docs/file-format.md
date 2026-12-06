@@ -13,7 +13,7 @@
 - Allocation: freed pages join a freelist chained through the metadata page and are reused before the file grows.
 - Format version: 1.
 
-The pager loads and flushes complete pages. It does not provide checksums, page level versioning, journaling, or crash recovery.
+The pager loads and flushes complete pages. It does not provide page level checksums or versioning. Crash protection lives in the rollback journal, a sidecar file described below, not in the database file itself.
 
 ## Metadata page (page 0)
 
@@ -90,6 +90,16 @@ The current validator checks, among other things:
 
 These checks do not make the format self repairing and do not guarantee detection of every possible corruption pattern.
 
-## Durability limitations
+## Rollback journal
 
-Pages are written with standard C file I/O and `fflush`. There is no transaction journal, WAL, checksum, atomic commit protocol, or explicit stable storage synchronization. The format therefore makes no crash durability guarantee.
+A transaction writes a journal file next to the database, named by appending `-journal` to the database filename. The database format does not change; the journal is a sidecar and format version stays 1.
+
+Header, 32 bytes, all integers unsigned 32 bit little endian: magic `0x4A4E4C31` at offset 0, journal format version 1 at offset 4, the original database page count at offset 8, the entry count at offset 12 (zero until the journal is finalized), and a checksum at offset 16. Each entry follows the header: a page number, then that page's full 4096 byte before image. The checksum is FNV-1a 32 bit over the original page count, the entry count, and each entry's page number and image bytes, in file order.
+
+The journal is created when a transaction begins, after the loaded pages are flushed so the file matches the baseline the journal protects. Before images are appended as pages are first handed out for mutation. The commit sequence syncs the journal with the entry count still zero, writes the true count and checksum and syncs again, writes the dirty database pages, syncs the database, and deletes the journal; the deletion is the commit point.
+
+At open, before any page is read, a present journal is checked: magic and version must match, the entry count must be nonzero, every entry's page number must be below the original page count, and the checksum must recompute exactly. A valid journal is replayed (before images written back, the file truncated to the original page count, synced, journal deleted). An invalid or unfinished journal is deleted and the database opened untouched, which is safe because database pages are never written before the journal covering them is finalized.
+
+## Durability
+
+Commits follow the protocol above with POSIX `fsync` on the journal, the database file, and the containing directory, so a reported commit survives a process crash or power loss to the extent the storage stack honors `fsync`. The guarantee is claimed for POSIX builds; other platforms fall back to `fflush` only. The journal protects against interrupted writes, not against media corruption that damages both the database and its journal.
