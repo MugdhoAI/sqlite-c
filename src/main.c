@@ -19,6 +19,7 @@ static void print_help(void)
     puts(".btree");
     puts("INSERT INTO users VALUES (id, 'username', 'email');");
     puts("SELECT * FROM users;");
+    puts("UPDATE users SET username = 'name' WHERE id = 1;");
 }
 
 static void print_rows(const Table *table)
@@ -98,6 +99,15 @@ int main(void)
             break;
         case STATEMENT_INSERT: {
             SqliteResult result = table_insert(table, &statement.row);
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_UPDATE: {
+            SqliteResult result = table_update(table, &statement.row,
+                                               statement.update_username,
+                                               statement.update_email);
             if (result != SQLITE_OK) {
                 printf("error: %s\n", sqlite_result_string(result));
             }

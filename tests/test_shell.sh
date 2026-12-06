@@ -23,3 +23,10 @@ output=$(printf "INSERT INTO users VALUES (1, 'alice', 'alice@example.com');\nSE
 printf '%s\n' "$output" | grep -q "1 | alice | alice@example.com"
 
 rm -f "$database"
+
+rm -f "$database"
+output=$(printf "INSERT INTO users VALUES (1, 'alice', 'alice@example.com');\nUPDATE users SET username = 'alice2' WHERE id = 1;\nSELECT * FROM users WHERE id = 1;\nUPDATE users SET username = 'ghost' WHERE id = 99;\n.exit\n" | ./build/sqlite-c)
+printf '%s\n' "$output" | grep -q "1 | alice2 | alice@example.com"
+printf '%s\n' "$output" | grep -q "error: row not found"
+
+rm -f "$database"

@@ -6,6 +6,7 @@
 typedef enum {
     STATEMENT_INSERT,
     STATEMENT_SELECT,
+    STATEMENT_UPDATE,
     META_EXIT,
     META_HELP,
     META_BTREE
@@ -20,6 +21,8 @@ typedef struct {
     StatementType type;
     Row row;
     int where_id;
+    int update_username;
+    int update_email;
 } Statement;
 
 ParserResult parse_statement(const char *input, Statement *statement);

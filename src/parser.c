@@ -342,6 +342,77 @@ static int parse_select(Lexer *lexer, Statement *statement)
     return expect_end(lexer);
 }
 
+static int parse_update_assignment(Lexer *lexer, Statement *statement)
+{
+    int is_username = word_is(lexer, "username");
+    int is_email = word_is(lexer, "email");
+    if (!is_username && !is_email) {
+        return 0;
+    }
+
+    if ((is_username && statement->update_username) ||
+        (is_email && statement->update_email)) {
+        return 0;
+    }
+
+    lex_next(lexer);
+    if (!expect_kind(lexer, TOK_EQUALS) || lexer->kind != TOK_STRING) {
+        return 0;
+    }
+
+    if (is_username) {
+        if (!valid_field(lexer->text, SQLITE_USERNAME_MAX)) {
+            return 0;
+        }
+        memcpy(statement->row.username, lexer->text, lexer->length + 1U);
+        statement->update_username = 1;
+    } else {
+        if (!valid_field(lexer->text, SQLITE_EMAIL_MAX)) {
+            return 0;
+        }
+        memcpy(statement->row.email, lexer->text, lexer->length + 1U);
+        statement->update_email = 1;
+    }
+
+    lex_next(lexer);
+    return 1;
+}
+
+static int parse_update(Lexer *lexer, Statement *statement)
+{
+    if (!expect_keyword(lexer, "users") || !expect_keyword(lexer, "set")) {
+        return 0;
+    }
+
+    if (!parse_update_assignment(lexer, statement)) {
+        return 0;
+    }
+
+    while (lexer->kind == TOK_COMMA) {
+        lex_next(lexer);
+        if (!parse_update_assignment(lexer, statement)) {
+            return 0;
+        }
+    }
+
+    if (!expect_keyword(lexer, "where") || !expect_keyword(lexer, "id") ||
+        !expect_kind(lexer, TOK_EQUALS)) {
+        return 0;
+    }
+
+    if (!parse_id_token(lexer, &statement->row.id)) {
+        return 0;
+    }
+    lex_next(lexer);
+
+    if (!expect_end(lexer)) {
+        return 0;
+    }
+
+    statement->type = STATEMENT_UPDATE;
+    return 1;
+}
+
 ParserResult parse_statement(const char *input, Statement *statement)
 {
     if (input == NULL || statement == NULL) {
@@ -376,6 +447,9 @@ ParserResult parse_statement(const char *input, Statement *statement)
     } else if (word_is(&lexer, "select")) {
         lex_next(&lexer);
         parsed = parse_select(&lexer, statement);
+    } else if (word_is(&lexer, "update")) {
+        lex_next(&lexer);
+        parsed = parse_update(&lexer, statement);
     }
 
     return parsed ? PARSER_OK : PARSER_SYNTAX_ERROR;

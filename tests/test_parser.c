@@ -223,8 +223,6 @@ static void test_characterization_rejections_hold(void)
                            &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("DELETE FROM users WHERE id = 1;",
                            &statement) == PARSER_SYNTAX_ERROR);
-    assert(parse_statement("UPDATE users SET username = 'x' WHERE id = 1;",
-                           &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("SELECT * FROM users WHERE username = 'alice';",
                            &statement) == PARSER_SYNTAX_ERROR);
 }
@@ -257,6 +255,49 @@ static void test_new_parser_string_escapes(void)
                            &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_update_grammar(void)
+{
+    Statement statement;
+    assert(parse_statement("UPDATE users SET username = 'alice2' WHERE id = 7;",
+                           &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_UPDATE);
+    assert(statement.row.id == 7);
+    assert(statement.update_username == 1);
+    assert(statement.update_email == 0);
+    assert(strcmp(statement.row.username, "alice2") == 0);
+
+    assert(parse_statement("update users set email = 'new@example.com', username = 'bob' where id = 3",
+                           &statement) == PARSER_OK);
+    assert(statement.update_username == 1);
+    assert(statement.update_email == 1);
+    assert(strcmp(statement.row.email, "new@example.com") == 0);
+    assert(strcmp(statement.row.username, "bob") == 0);
+    assert(statement.row.id == 3);
+}
+
+static void test_update_rejections(void)
+{
+    Statement statement;
+    assert(parse_statement("UPDATE users SET id = 9 WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = 'a', username = 'b' WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET age = '3' WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = 'a';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = 5 WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = '' WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = 'a' WHERE id = 0;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = 'a' WHERE username = 'b';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+}
+
 int main(void)
 {
     test_insert();
@@ -280,5 +321,7 @@ int main(void)
     test_characterization_rejections_hold();
     test_new_parser_case_and_whitespace_freedom();
     test_new_parser_string_escapes();
+    test_update_grammar();
+    test_update_rejections();
     return 0;
 }

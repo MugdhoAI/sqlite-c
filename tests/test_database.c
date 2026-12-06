@@ -748,6 +748,104 @@ static void test_capacity_at_new_limit_keeps_tree_intact(void)
     remove(filename);
 }
 
+static void test_update_row(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    Row row = make_row(1);
+    assert(table_insert(table, &row) == SQLITE_OK);
+
+    Row change = {0};
+    change.id = 1;
+    snprintf(change.username, sizeof(change.username), "renamed");
+    assert(table_update(table, &change, 1, 0) == SQLITE_OK);
+
+    Row found;
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed") == 0);
+    assert(strcmp(found.email, "user1@example.com") == 0);
+
+    snprintf(change.email, sizeof(change.email), "moved@example.com");
+    assert(table_update(table, &change, 0, 1) == SQLITE_OK);
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed") == 0);
+    assert(strcmp(found.email, "moved@example.com") == 0);
+
+    assert(table_size(table) == 1U);
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed") == 0);
+    assert(strcmp(found.email, "moved@example.com") == 0);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_update_missing_and_invalid(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    Row row = make_row(1);
+    assert(table_insert(table, &row) == SQLITE_OK);
+
+    Row change = make_row(99);
+    assert(table_update(table, &change, 1, 1) == SQLITE_ROW_NOT_FOUND);
+
+    change = make_row(1);
+    change.username[0] = '\0';
+    assert(table_update(table, &change, 1, 0) == SQLITE_INVALID_USERNAME);
+
+    change = make_row(1);
+    assert(table_update(table, &change, 0, 0) == SQLITE_INVALID_ID);
+
+    Row found;
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "user1") == 0);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_update_in_deep_tree(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 2000; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+
+    Row change = make_row(1500);
+    snprintf(change.username, sizeof(change.username), "deep");
+    assert(table_update(table, &change, 1, 0) == SQLITE_OK);
+
+    Row found;
+    assert(table_find(table, 1500, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "deep") == 0);
+    assert(strcmp(found.email, "user1500@example.com") == 0);
+    assert(table_size(table) == 2000U);
+    assert_ids_in_order(table, 2000);
+
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -778,4 +876,7 @@ int main(void)
     test_randomized_inserts_match_model();
     test_capacity_at_new_limit_keeps_tree_intact();
     return 0;
+    test_update_row();
+    test_update_missing_and_invalid();
+    test_update_in_deep_tree();
 }

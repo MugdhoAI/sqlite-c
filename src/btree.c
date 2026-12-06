@@ -1060,6 +1060,35 @@ BTreeResult btree_find(const BTree *tree, int id, Row *row)
     }
 }
 
+BTreeResult btree_update(BTree *tree, const Row *row)
+{
+    if (tree == NULL || row == NULL || row->id <= 0) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+
+    BTreeResult result;
+    uint32_t page_number = tree->root_page;
+
+    for (;;) {
+        unsigned char *page = page_for(tree, page_number, &result);
+        if (page == NULL) {
+            return result;
+        }
+
+        if (node_type(page) == NODE_LEAF) {
+            uint32_t count = node_count(page);
+            uint32_t index = leaf_find_index(page, row->id);
+            if (index < count && leaf_key(page, index) == (uint32_t)row->id) {
+                serialize_row(leaf_cell(page, index), row);
+                return BTREE_OK;
+            }
+            return BTREE_ROW_NOT_FOUND;
+        }
+
+        page_number = child_page_at(page, internal_child_index(page, row->id));
+    }
+}
+
 struct BTreeCursor {
     const BTree *tree;
     uint32_t page_number;
