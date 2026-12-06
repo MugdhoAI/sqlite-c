@@ -229,6 +229,34 @@ static void test_characterization_rejections_hold(void)
                            &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_new_parser_case_and_whitespace_freedom(void)
+{
+    Statement statement;
+    assert(parse_statement("Insert Into Users Values (11, 'dave', 'dave@example.com');",
+                           &statement) == PARSER_OK);
+    assert(statement.row.id == 11);
+    assert(parse_statement("SeLeCt * FrOm UsErS WhErE Id = 12;", &statement) == PARSER_OK);
+    assert(statement.where_id == 12);
+    assert(parse_statement("SELECT\t*\tFROM\tusers;", &statement) == PARSER_OK);
+    assert(parse_statement("INSERT INTO users VALUES (7, 'alice', 'alice@example.com' )",
+                           &statement) == PARSER_OK);
+    assert(parse_statement("INSERT 5 bob bob@example.com", &statement) == PARSER_OK);
+    assert(statement.row.id == 5);
+    assert(strcmp(statement.row.email, "bob@example.com") == 0);
+}
+
+static void test_new_parser_string_escapes(void)
+{
+    Statement statement;
+    assert(parse_statement("INSERT INTO users VALUES (13, 'o''brien', 'ob@example.com');",
+                           &statement) == PARSER_OK);
+    assert(strcmp(statement.row.username, "o'brien") == 0);
+    assert(parse_statement("INSERT INTO users VALUES (13, 'unterminated, 'a@b.com');",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("INSERT INTO users VALUES (13, 'al'ice', 'a@b.com');",
+                           &statement) == PARSER_SYNTAX_ERROR);
+}
+
 int main(void)
 {
     test_insert();
@@ -250,5 +278,7 @@ int main(void)
     test_insert_field_length_limits();
     test_characterization_spacing_and_suffixes();
     test_characterization_rejections_hold();
+    test_new_parser_case_and_whitespace_freedom();
+    test_new_parser_string_escapes();
     return 0;
 }
