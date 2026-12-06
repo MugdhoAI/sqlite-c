@@ -487,6 +487,79 @@ static void test_descending_insert_at_scale(void)
     remove(filename);
 }
 
+static void test_flush_failure_on_full_device_is_reported(void)
+{
+    FILE *probe = fopen("/dev/full", "r+b");
+    if (probe == NULL) {
+        return;
+    }
+    fclose(probe);
+
+    SqliteResult result;
+    Table *table = table_open("/dev/full", &result);
+    assert(table != NULL);
+    assert(result == SQLITE_OK);
+
+    Row row = make_row(1);
+    assert(table_insert(table, &row) == SQLITE_OK);
+
+    assert(table_flush(table) == SQLITE_IO_ERROR);
+    assert(table_close(table) == SQLITE_IO_ERROR);
+}
+
+static void test_open_rejects_missing_directory(void)
+{
+    SqliteResult result = SQLITE_OK;
+    Table *table = table_open("build/no_such_dir/x.db", &result);
+    assert(table == NULL);
+    assert(result == SQLITE_IO_ERROR);
+}
+
+static void test_btree_invariants_at_scale(void)
+{
+    const char *filename = "build/test_scale.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 250; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    for (int id = 500; id >= 251; --id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_size(table) == 500U);
+
+    Row duplicate = make_row(250);
+    assert(table_insert(table, &duplicate) == SQLITE_DUPLICATE_ID);
+
+    table_destroy(table);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 500U);
+
+    for (size_t i = 0; i < table_size(table); ++i) {
+        const Row *row = table_row_at(table, i);
+        assert(row != NULL);
+        assert(row->id == (int)i + 1);
+    }
+
+    Row found = {0};
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(table_find(table, 250, &found) == SQLITE_OK);
+    assert(table_find(table, 251, &found) == SQLITE_OK);
+    assert(table_find(table, 500, &found) == SQLITE_OK);
+    assert(found.id == 500);
+
+    table_destroy(table);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -508,5 +581,8 @@ int main(void)
     test_separator_mismatch_is_rejected();
     test_parent_pointer_mismatch_is_rejected();
     test_leaf_keys_out_of_order_are_rejected();
+    test_flush_failure_on_full_device_is_reported();
+    test_open_rejects_missing_directory();
+    test_btree_invariants_at_scale();
     return 0;
 }
