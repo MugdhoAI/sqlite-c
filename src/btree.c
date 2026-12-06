@@ -498,7 +498,8 @@ static BTreeResult split_leaf(BTree *tree, uint32_t leaf_page,
 static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_parent,
                          unsigned char *visited, uint32_t *leaf_pages,
                          size_t *leaf_count, uint32_t *row_count,
-                         uint32_t *minimum, uint32_t *maximum, int is_root)
+                         uint32_t *minimum, uint32_t *maximum, int is_root,
+                         uint32_t depth, uint32_t *leaf_depth)
 {
     if (page_number == 0U || page_number >= tree->pager->num_pages ||
         page_number >= TABLE_MAX_PAGES || visited[page_number] != 0U) {
@@ -536,6 +537,12 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
             return 0;
         }
 
+        if (*leaf_depth == UINT32_MAX) {
+            *leaf_depth = depth;
+        } else if (*leaf_depth != depth) {
+            return 0;
+        }
+
         leaf_pages[*leaf_count] = page_number;
         ++(*leaf_count);
         *row_count += count;
@@ -544,7 +551,7 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
         return 1;
     }
 
-    if (type != NODE_INTERNAL || !is_root || count == 0U ||
+    if (type != NODE_INTERNAL || count == 0U ||
         count > INTERNAL_MAX_CELLS) {
         return 0;
     }
@@ -556,7 +563,7 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
         uint32_t child_maximum = 0U;
         if (!validate_node(tree, child, page_number, visited, leaf_pages,
                            leaf_count, row_count, &child_minimum,
-                           &child_maximum, 0)) {
+                           &child_maximum, 0, depth + 1U, leaf_depth)) {
             return 0;
         }
 
@@ -581,42 +588,58 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
 
 static int validate_tree(BTree *tree)
 {
-    unsigned char visited[TABLE_MAX_PAGES] = {0};
-    uint32_t leaf_pages[TABLE_MAX_PAGES] = {0};
+    size_t page_total = tree->pager->num_pages;
+    unsigned char *visited = calloc(page_total, sizeof(*visited));
+    uint32_t *leaf_pages = malloc(page_total * sizeof(*leaf_pages));
+    if (visited == NULL || leaf_pages == NULL) {
+        free(visited);
+        free(leaf_pages);
+        return 0;
+    }
+
     size_t leaf_count = 0U;
     uint32_t row_count = 0U;
     uint32_t minimum = 0U;
     uint32_t maximum = 0U;
+    uint32_t leaf_depth = UINT32_MAX;
 
-    if (!validate_node(tree, tree->root_page, 0U, visited, leaf_pages,
-                       &leaf_count, &row_count, &minimum, &maximum, 1)) {
-        return 0;
+    int valid = validate_node(tree, tree->root_page, 0U, visited, leaf_pages,
+                              &leaf_count, &row_count, &minimum, &maximum, 1,
+                              0U, &leaf_depth);
+
+    if (valid && (row_count != tree->row_count || leaf_count == 0U)) {
+        valid = 0;
     }
 
-    if (row_count != tree->row_count || leaf_count == 0U) {
-        return 0;
-    }
-
-    for (size_t page_number = 1U; page_number < tree->pager->num_pages; ++page_number) {
-        if (visited[page_number] == 0U) {
-            return 0;
+    if (valid) {
+        for (size_t page_number = 1U; page_number < page_total; ++page_number) {
+            if (visited[page_number] == 0U) {
+                valid = 0;
+                break;
+            }
         }
     }
 
-    for (size_t i = 0; i < leaf_count; ++i) {
-        BTreeResult result;
-        const unsigned char *leaf = const_page_for(tree, leaf_pages[i], &result);
-        if (leaf == NULL || result != BTREE_OK) {
-            return 0;
-        }
+    if (valid) {
+        for (size_t i = 0; i < leaf_count; ++i) {
+            BTreeResult result;
+            const unsigned char *leaf = const_page_for(tree, leaf_pages[i], &result);
+            if (leaf == NULL || result != BTREE_OK) {
+                valid = 0;
+                break;
+            }
 
-        uint32_t expected_next = i + 1U < leaf_count ? leaf_pages[i + 1U] : 0U;
-        if (leaf_next(leaf) != expected_next) {
-            return 0;
+            uint32_t expected_next = i + 1U < leaf_count ? leaf_pages[i + 1U] : 0U;
+            if (leaf_next(leaf) != expected_next) {
+                valid = 0;
+                break;
+            }
         }
     }
 
-    return 1;
+    free(visited);
+    free(leaf_pages);
+    return valid;
 }
 
 BTree *btree_open(Pager *pager, BTreeResult *result)
