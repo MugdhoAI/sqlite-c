@@ -786,51 +786,84 @@ BTreeResult btree_find(const BTree *tree, int id, Row *row)
     }
 }
 
-BTreeResult btree_read_all(const BTree *tree, Row *rows, size_t capacity, size_t *count)
+struct BTreeCursor {
+    const BTree *tree;
+    uint32_t page_number;
+    uint32_t index;
+};
+
+BTreeCursor *btree_scan_begin(const BTree *tree, BTreeResult *result)
 {
-    if (tree == NULL || rows == NULL || count == NULL) {
-        return BTREE_INVALID_ARGUMENT;
+    if (tree == NULL || result == NULL) {
+        return NULL;
     }
 
-    *count = 0;
-    BTreeResult result;
-    uint32_t page_number = tree->root_page;
+    *result = BTREE_OK;
 
-    const unsigned char *page = const_page_for(tree, page_number, &result);
+    BTreeCursor *cursor = calloc(1, sizeof(*cursor));
+    if (cursor == NULL) {
+        *result = BTREE_IO_ERROR;
+        return NULL;
+    }
+
+    cursor->tree = tree;
+
+    uint32_t page_number = tree->root_page;
+    const unsigned char *page = const_page_for(tree, page_number, result);
     if (page == NULL) {
-        return result;
+        free(cursor);
+        return NULL;
     }
 
     while (node_type(page) == NODE_INTERNAL) {
         page_number = child_page_at(page, 0);
-        page = const_page_for(tree, page_number, &result);
+        page = const_page_for(tree, page_number, result);
+        if (page == NULL) {
+            free(cursor);
+            return NULL;
+        }
+    }
+
+    cursor->page_number = page_number;
+    cursor->index = 0;
+    return cursor;
+}
+
+BTreeResult btree_scan_next(BTreeCursor *cursor, Row *row)
+{
+    if (cursor == NULL || row == NULL) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+
+    BTreeResult result;
+    const unsigned char *page =
+        const_page_for(cursor->tree, cursor->page_number, &result);
+    if (page == NULL) {
+        return result;
+    }
+
+    while (cursor->index >= node_count(page)) {
+        uint32_t next = leaf_next(page);
+        if (next == 0) {
+            return BTREE_ROW_NOT_FOUND;
+        }
+
+        cursor->page_number = next;
+        cursor->index = 0;
+        page = const_page_for(cursor->tree, next, &result);
         if (page == NULL) {
             return result;
         }
     }
 
-    while (page_number != 0) {
-        uint32_t cells = node_count(page);
-        for (uint32_t i = 0; i < cells; ++i) {
-            if (*count >= capacity) {
-                return BTREE_TABLE_FULL;
-            }
-            deserialize_row(&rows[*count], const_leaf_cell(page, i));
-            ++(*count);
-        }
-
-        page_number = leaf_next(page);
-        if (page_number == 0) {
-            break;
-        }
-
-        page = const_page_for(tree, page_number, &result);
-        if (page == NULL) {
-            return result;
-        }
-    }
-
+    deserialize_row(row, const_leaf_cell(page, cursor->index));
+    ++cursor->index;
     return BTREE_OK;
+}
+
+void btree_scan_close(BTreeCursor *cursor)
+{
+    free(cursor);
 }
 
 size_t btree_size(const BTree *tree)

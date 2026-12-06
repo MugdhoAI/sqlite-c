@@ -23,12 +23,17 @@ static void print_help(void)
 
 static void print_rows(const Table *table)
 {
-    for (size_t i = 0; i < table_size(table); ++i) {
-        const Row *row = table_row_at(table, i);
-        if (row != NULL) {
-            printf("%d | %s | %s\n", row->id, row->username, row->email);
-        }
+    TableCursor *cursor = table_scan_begin(table);
+    if (cursor == NULL) {
+        return;
     }
+
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        printf("%d | %s | %s\n", row.id, row.username, row.email);
+    }
+
+    table_scan_close(cursor);
 }
 
 int main(void)

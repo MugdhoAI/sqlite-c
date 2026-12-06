@@ -13,6 +13,22 @@ static Row make_row(int id)
     return row;
 }
 
+static void assert_ids_in_order(Table *table, int expected_count)
+{
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+
+    int expected = 1;
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        assert(row.id == expected);
+        ++expected;
+    }
+
+    table_scan_close(cursor);
+    assert(expected == expected_count + 1);
+}
+
 static void test_insert_and_read(void)
 {
     const char *filename = "build/test_database.db";
@@ -36,11 +52,16 @@ static void test_insert_and_read(void)
     assert(table != NULL);
     assert(table_size(table) == 2);
 
-    const Row *row = table_row_at(table, 1);
-    assert(row != NULL);
-    assert(row->id == 2);
-    assert(strcmp(row->username, "user2") == 0);
-    assert(strcmp(row->email, "user2@example.com") == 0);
+    Row rows[2];
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+    assert(table_scan_next(cursor, &rows[0]) == SQLITE_OK);
+    assert(table_scan_next(cursor, &rows[1]) == SQLITE_OK);
+    assert(table_scan_next(cursor, &rows[0]) == SQLITE_ROW_NOT_FOUND);
+    table_scan_close(cursor);
+    assert(rows[1].id == 2);
+    assert(strcmp(rows[1].username, "user2") == 0);
+    assert(strcmp(rows[1].email, "user2@example.com") == 0);
 
     assert(table_close(table) == SQLITE_OK);
     remove(filename);
@@ -75,11 +96,7 @@ static void test_btree_split_and_order(void)
     assert(table != NULL);
     assert(table_size(table) == 40);
 
-    for (size_t i = 0; i < table_size(table); ++i) {
-        const Row *row = table_row_at(table, i);
-        assert(row != NULL);
-        assert(row->id == (int)i + 1);
-    }
+    assert_ids_in_order(table, (int)table_size(table));
 
     table_destroy(table);
     remove(filename);
@@ -116,11 +133,7 @@ static void test_btree_mixed_insertion_order(void)
     assert(table != NULL);
     assert(table_size(table) == 80);
 
-    for (size_t i = 0; i < table_size(table); ++i) {
-        const Row *row = table_row_at(table, i);
-        assert(row != NULL);
-        assert(row->id == (int)i + 1);
-    }
+    assert_ids_in_order(table, (int)table_size(table));
 
     table_destroy(table);
     remove(filename);
@@ -423,9 +436,7 @@ static void test_capacity_limit_is_exact(void)
     assert(table_find(table, max_rows, &found) == SQLITE_OK);
     assert(found.id == max_rows);
 
-    const Row *last = table_row_at(table, (size_t)max_rows - 1U);
-    assert(last != NULL);
-    assert(last->id == max_rows);
+    assert_ids_in_order(table, max_rows);
 
     assert(table_close(table) == SQLITE_OK);
     remove(filename);
@@ -471,11 +482,7 @@ static void test_descending_insert_at_scale(void)
     assert(table != NULL);
     assert(table_size(table) == (size_t)rows);
 
-    for (size_t i = 0; i < table_size(table); ++i) {
-        const Row *row = table_row_at(table, i);
-        assert(row != NULL);
-        assert(row->id == (int)i + 1);
-    }
+    assert_ids_in_order(table, (int)table_size(table));
 
     Row found = {0};
     assert(table_find(table, 1, &found) == SQLITE_OK);
@@ -543,11 +550,7 @@ static void test_btree_invariants_at_scale(void)
     assert(table != NULL);
     assert(table_size(table) == 500U);
 
-    for (size_t i = 0; i < table_size(table); ++i) {
-        const Row *row = table_row_at(table, i);
-        assert(row != NULL);
-        assert(row->id == (int)i + 1);
-    }
+    assert_ids_in_order(table, (int)table_size(table));
 
     Row found = {0};
     assert(table_find(table, 1, &found) == SQLITE_OK);
