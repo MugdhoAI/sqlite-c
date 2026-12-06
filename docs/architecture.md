@@ -53,7 +53,7 @@ The B tree is the persistent source of truth. The in memory row array is a secon
 
 The current tree has at most two levels: one internal root and its leaf children. When the initial root leaf splits, the original root page is converted into an internal root and the old leaf contents are copied to a newly allocated child page. Later leaf splits add another child to that root.
 
-Internal node splitting and deeper levels are not implemented. A full internal root causes insertion to return a capacity error.
+Internal node splitting and deeper levels are not implemented. A full internal root would cause insertion to return a capacity error, but the 100 page limit is always reached first in practice, so the page limit is the binding constraint.
 
 Leaf pages are linked in key order. Full table reads start at the leftmost leaf and follow this linked list. Point lookup descends from the root using separator keys.
 
