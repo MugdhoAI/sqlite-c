@@ -157,6 +157,52 @@ SqliteResult table_insert(Table *table, const Row *row)
     return map_btree_result(btree_insert(table->tree, row));
 }
 
+SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email)
+{
+    if (table == NULL || table->tree == NULL || row == NULL) {
+        return SQLITE_INVALID_ID;
+    }
+
+    if (row->id <= 0 || (!set_username && !set_email)) {
+        return SQLITE_INVALID_ID;
+    }
+
+    if (set_username &&
+        !valid_text(row->username, sizeof(row->username), SQLITE_USERNAME_MAX)) {
+        return SQLITE_INVALID_USERNAME;
+    }
+
+    if (set_email &&
+        !valid_text(row->email, sizeof(row->email), SQLITE_EMAIL_MAX)) {
+        return SQLITE_INVALID_EMAIL;
+    }
+
+    Row merged;
+    SqliteResult found = table_find(table, row->id, &merged);
+    if (found != SQLITE_OK) {
+        return found;
+    }
+
+    if (set_username) {
+        memcpy(merged.username, row->username, sizeof(merged.username));
+    }
+
+    if (set_email) {
+        memcpy(merged.email, row->email, sizeof(merged.email));
+    }
+
+    return map_btree_result(btree_update(table->tree, &merged));
+}
+
+SqliteResult table_delete(Table *table, int id)
+{
+    if (table == NULL || table->tree == NULL || id <= 0) {
+        return SQLITE_INVALID_ID;
+    }
+
+    return map_btree_result(btree_delete(table->tree, id));
+}
+
 size_t table_size(const Table *table)
 {
     return table == NULL ? 0U : btree_size(table->tree);

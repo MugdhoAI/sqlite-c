@@ -31,11 +31,11 @@ database file
 
 `src/main.c` reads one command at a time into a 512 byte buffer, rejects commands that exceed the buffer, parses the command, and dispatches the resulting statement. The shell supports `.help`, `.btree`, and `.exit`.
 
-The SQL surface is limited to INSERT, SELECT all rows, and SELECT by ID. The parser also retains a legacy short INSERT form.
+The SQL surface covers INSERT in two forms (the full `INSERT INTO users VALUES ...` form and a retained legacy short form), SELECT for all rows, by id, or by a username or email equality predicate, UPDATE of username and/or email by id, and DELETE by id with a required WHERE clause.
 
 ## Parser
 
-`src/parser.c` recognizes a small set of command patterns using `sscanf`, string comparisons, and numeric conversion with `strtol`. It checks that supported commands have no unexpected trailing input. It is not a general SQL grammar or tokenizer.
+`src/parser.c` is a tokenizer plus a recursive descent parser for the SQL subset. Keywords are case insensitive, whitespace is free, and text literals support the SQL doubled quote escape. It checks that supported commands have no unexpected trailing input. It is a real parser for a small grammar, not a general SQL grammar.
 
 The parser returns a typed `Statement`. It does not access storage.
 
@@ -55,9 +55,11 @@ The tree grows to any depth. When the initial root leaf splits, the original roo
 
 Splits are failure atomic. Before a split cascade begins, the insert counts the pages the worst case cascade needs and refuses with a capacity error if they do not fit, so a failed insert leaves the tree exactly as it was.
 
+Deletion is the mirror discipline. Removing a row maintains separators, and a node that drops below its occupancy floor (7 rows for a leaf, 256 children for an internal node) is repaired on the spot: a sibling that can spare rows or child subtrees redistributes them, otherwise the nodes merge and the freed page joins the freelist. The repair cascades up internal levels. A root left with a single child absorbs that child's contents, and a non root internal node left with a single child is collapsed out of its parent, so the root page number never changes in either direction of growth or shrinkage. The occupancy floor is a delete path guarantee, not a file validity condition: insert splits at the edges deliberately produce full and nearly empty leaves side by side, and the validator does not reject them.
+
 Leaf pages are linked in key order. Full table reads start at the leftmost leaf and follow this linked list. Point lookup descends from the root using separator keys.
 
-On open, validation checks node types and counts, page references, parent pointers, key ordering, separator values, that every leaf sits at the same depth, leaf chain order, reachability of allocated pages, and the metadata row count. This is meaningful structural validation, not a guarantee that every possible malformed byte sequence or corrupt row field will be detected.
+On open, validation checks node types and counts, page references, parent pointers, key ordering, separator values, that every leaf sits at the same depth, leaf chain order, the metadata row count, and full page accounting: every allocated page must be reachable from the root exactly once or sit on the freelist exactly once, with the freelist chain, its stored count, and its membership all verified. This is meaningful structural validation, not a guarantee that every possible malformed byte sequence or corrupt row field will be detected.
 
 ## Pager
 
@@ -67,7 +69,7 @@ The pager does not implement a replacement policy, dirty page tracking, transact
 
 ## Page allocation and capacity
 
-Page zero is reserved for metadata. B tree pages are allocated by taking the current pager page count and appending a page. There is no free list or page reuse. The total database limit is 10,000 pages, including metadata. Measured with ascending inserts, that holds 129,480 rows; the exact count depends on the insertion order because it follows the split pattern.
+Page zero is reserved for metadata. Allocation pops the head of the freelist before appending a new page, so delete and insert cycles reach a steady file size instead of growing the file forever. The total database limit is 10,000 pages, including metadata. Measured with ascending inserts, that holds 129,480 rows; the exact count depends on the insertion order because it follows the split pattern.
 
 ## Persistence and error boundaries
 
@@ -77,10 +79,10 @@ The engine has no transaction boundary or rollback mechanism. A failed operation
 
 ## Tests and build
 
-The Makefile builds the shell, database tests, pager tests, parser tests, and a benchmark. The database tests cover insertion, persistence, ordering, leaf splits, duplicate keys, lookup, row validation, and selected malformed database structures. Parser tests cover supported commands, trailing input, and numeric overflow. Pager tests cover a basic page write and read round trip. A shell integration test checks oversized command handling.
+The Makefile builds the shell, database tests, pager tests, parser tests, and a benchmark. The database tests cover insertion, update, deletion with occupancy repair and page reuse, persistence, ordering, leaf splits, duplicate keys, lookup, row validation, a randomized mixed workload checked against an independent model, and selected malformed database structures. Parser tests cover supported commands, characterization of the grammar the tokenizer replaced, trailing input, and numeric overflow. Pager tests cover a basic page write and read round trip. A shell integration test checks oversized command handling and end to end transcripts for every verb.
 
 GitHub Actions runs the test suite, a strict warning build, a benchmark smoke test, and a test build with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Current boundaries
 
-The implementation does not provide multi level B tree growth, page reuse, variable length records, general SQL, UPDATE, DELETE, transactions, rollback, WAL, crash recovery, concurrent access, or SQLite file compatibility.
+The implementation does not provide variable length records, general SQL beyond the documented subset, multi row predicates for writes, transactions, rollback, WAL, crash recovery, concurrent access, or SQLite file compatibility.

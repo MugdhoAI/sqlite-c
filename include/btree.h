@@ -23,6 +23,8 @@ BTreeResult btree_close(BTree *tree);
 BTreeResult btree_flush(BTree *tree);
 
 BTreeResult btree_insert(BTree *tree, const Row *row);
+BTreeResult btree_update(BTree *tree, const Row *row);
+BTreeResult btree_delete(BTree *tree, int id);
 BTreeResult btree_find(const BTree *tree, int id, Row *row);
 void btree_print(const BTree *tree);
 size_t btree_size(const BTree *tree);

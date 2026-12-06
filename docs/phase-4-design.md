@@ -1,6 +1,6 @@
 # Phase 4 Design: A Real SQL Surface, DELETE, and Page Reuse
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented and merged in Phase 4. This document remains as the design record the implementation was built and reviewed against.
 **Date:** 2026-12-06
 **Depends on:** `docs/assessment.md` (Phase 1), Phase 2 completion, `docs/phase-3-design.md` (implemented).
 **Format impact:** Two previously zero fields in the metadata page gain meaning (freelist head and count). Format version stays 1; see D4 for the compatibility reasoning.

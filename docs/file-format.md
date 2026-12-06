@@ -10,7 +10,7 @@
 - Pages one and above: B tree nodes.
 - Maximum page count: 10,000, including page zero. This is an implementation limit, not a format field, so raising it does not change the format.
 - Integer encoding: unsigned 32 bit little endian for persisted IDs, pointers, counts, and metadata values.
-- Allocation: append only. There is no free page list or page reuse.
+- Allocation: freed pages join a freelist chained through the metadata page and are reused before the file grows.
 - Format version: 1.
 
 The pager loads and flushes complete pages. It does not provide checksums, page level versioning, journaling, or crash recovery.
@@ -23,8 +23,12 @@ The pager loads and flushes complete pages. It does not provide checksums, page 
 | 4 | 4 | Format version | 1 |
 | 8 | 4 | Root page | B tree root page number |
 | 12 | 4 | Row count | Number of stored rows |
+| 16 | 4 | Freelist head | First free page number, zero when the list is empty |
+| 20 | 4 | Freelist count | Number of free pages |
 
 The remaining bytes are currently unused and initialized to zero for a new database.
+
+A free page stores the next free page number in its first four bytes, zero at the end of the chain. The rest of a free page is zeroed when the page is freed.
 
 A new database starts with root page 1, containing an empty leaf.
 
@@ -81,7 +85,7 @@ The current validator checks, among other things:
 - Internal child key ranges are ordered.
 - Stored separators equal the maximum key in the child to their left.
 - Leaf next pointers match the in order traversal of the tree.
-- Every allocated non metadata page is reachable from the root.
+- Every allocated non metadata page is either reachable from the root exactly once or on the freelist exactly once. The freelist chain stays within the file, has no cycles, and its walked length equals the stored freelist count.
 - The number of rows found equals the metadata row count.
 
 These checks do not make the format self repairing and do not guarantee detection of every possible corruption pattern.

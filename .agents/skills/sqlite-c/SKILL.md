@@ -33,8 +33,8 @@ src/main.c -> src/parser.c -> src/database.c -> src/btree.c -> src/pager.c -> da
 ```
 
 - `main.c`: 512 byte interactive input buffer, shell command dispatch, output.
-- `parser.c`: recognizes the supported INSERT and SELECT forms plus shell meta commands. Uses string matching and `sscanf`; it is not a general SQL parser.
-- `database.c`: public Table API, row validation, error translation, sorted in memory row view, storage lifecycle.
+- `parser.c`: a tokenizer plus recursive descent parser for the supported SQL subset and the shell meta commands. Keywords are case insensitive and text literals support doubled quote escapes.
+- `database.c`: public Table API, row validation, error translation, storage lifecycle.
 - `btree.c`: fixed width row serialization, leaf and internal node operations, point lookup, ordered leaf traversal, structural validation, metadata.
 - `pager.c`: fixed size page cache backed by standard C file I/O.
 
@@ -45,14 +45,15 @@ See `docs/architecture.md` for the full verified architecture and `docs/file-for
 - C11.
 - 4096 byte pages.
 - 10,000 pages maximum, including metadata page zero (an implementation limit, not a format field).
-- Page zero stores magic, format version, root page number, and row count.
+- Page zero stores magic, format version, root page number, row count, freelist head page, and freelist count.
 - Rows have a positive integer ID, username buffer of 33 bytes, and email buffer of 256 bytes.
 - Persisted row cells occupy 293 bytes.
 - Leaf pages have a 16 byte header and hold at most 13 rows.
 - Internal pages have a 16 byte header and 8 byte child/separator cells.
 - The B tree is multi level: internal nodes split, the root page never moves, and splits reserve their pages before mutating so a failed insert changes nothing.
-- Page allocation appends using the pager page count. There is no page reuse.
-- Supported SQL is INSERT, SELECT all, and SELECT by ID. A legacy short INSERT form remains.
+- Deletion maintains occupancy: a leaf below 7 rows or an internal node below 256 children is repaired by redistribution from a sibling or by merging, the repair cascades, single child nodes are collapsed, and a single child root is absorbed. The floor is a delete path guarantee, not a validity condition.
+- Page allocation pops the freelist before appending. The validator accounts for every page exactly once, as tree or freelist.
+- Supported SQL is INSERT (full and legacy short forms), SELECT all, by ID, or by a username or email equality predicate, UPDATE of username and/or email by ID, and DELETE by ID with a required WHERE clause.
 - The engine has no transactions, rollback, WAL, crash recovery, concurrency, or SQLite file compatibility.
 - The table API reads through a scan cursor over the leaf chain; there is no in memory row copy.
 

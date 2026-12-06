@@ -19,6 +19,8 @@ static void print_help(void)
     puts(".btree");
     puts("INSERT INTO users VALUES (id, 'username', 'email');");
     puts("SELECT * FROM users;");
+    puts("UPDATE users SET username = 'name' WHERE id = 1;");
+    puts("DELETE FROM users WHERE id = 1;");
 }
 
 static void print_rows(const Table *table)
@@ -31,6 +33,24 @@ static void print_rows(const Table *table)
     Row row;
     while (table_scan_next(cursor, &row) == SQLITE_OK) {
         printf("%d | %s | %s\n", row.id, row.username, row.email);
+    }
+
+    table_scan_close(cursor);
+}
+
+static void print_filtered_rows(Table *table, const Statement *statement)
+{
+    TableCursor *cursor = table_scan_begin(table);
+    if (cursor == NULL) {
+        return;
+    }
+
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        const char *value = statement->where_text_field == 1 ? row.username : row.email;
+        if (strcmp(value, statement->where_text) == 0) {
+            printf("%d | %s | %s\n", row.id, row.username, row.email);
+        }
     }
 
     table_scan_close(cursor);
@@ -92,12 +112,30 @@ int main(void)
                 } else {
                     printf("error: %s\n", sqlite_result_string(result));
                 }
+            } else if (statement.where_text_field > 0) {
+                print_filtered_rows(table, &statement);
             } else {
                 print_rows(table);
             }
             break;
         case STATEMENT_INSERT: {
             SqliteResult result = table_insert(table, &statement.row);
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_UPDATE: {
+            SqliteResult result = table_update(table, &statement.row,
+                                               statement.update_username,
+                                               statement.update_email);
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_DELETE: {
+            SqliteResult result = table_delete(table, statement.where_id);
             if (result != SQLITE_OK) {
                 printf("error: %s\n", sqlite_result_string(result));
             }
