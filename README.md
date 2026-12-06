@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/MugdhoAI/sqlite-c/actions/workflows/ci.yml"><img src="https://github.com/MugdhoAI/sqlite-c/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://github.com/MugdhoAI/sqlite-c/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="Release v0.1.0"></a>
+  <a href="https://github.com/MugdhoAI/sqlite-c/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-blue" alt="Release v0.2.0"></a>
   <a href="https://github.com/MugdhoAI/sqlite-c/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/language-C11-00599C" alt="C11">
 </p>
@@ -356,7 +356,6 @@ The next meaningful extensions are:
 - Variable length records, the open format v2 question
 - Savepoints and nested transaction scopes
 - A write ahead log mode for concurrent readers
-- Tutorials and a contributor ecosystem
 - Additional indexes and query execution paths
 
 ## License
