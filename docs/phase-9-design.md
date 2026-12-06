@@ -1,6 +1,6 @@
 # Phase 9 design: public release and community growth
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented. The launch package (article, Show HN and LinkedIn drafts, community notes) is held in the project workspace for the maintainer's review; nothing from it is posted by the campaign.
 
 Phase 9 of the long term plan: once the technical foundation is strong, focus on visibility, earned, not hyped. The plan's deliverables: a clear project identity, technical articles on decisions, demos of internals, release notes and migration guidance, discussions and issue responses, and participation in systems and database communities. The ambition is 1,000 GitHub stars through genuine interest, useful documentation, technical quality, and community participation.
 
