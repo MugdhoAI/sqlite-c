@@ -21,7 +21,7 @@ Phase 3 made the storage engine grow. Phase 4 makes the database usable as a dat
 
 - SQLite, DELETE documentation (sqlite.org/lang_delete.html): the grammar this design subsets, and the behavior when WHERE is present or absent.
 - SQLite, Database File Format, the free page list (sqlite.org/fileformat2.html, sections 1.3.8 and the freelist description): the file header stores the first freelist trunk page and the total freelist count; trunk pages hold an array of free page numbers. D4 adopts the header fields and simplifies the page structure, with the difference and the reason stated.
-- CMU 15-445/645, Tree Indexes notes (the Phase 3 reference): deletion in a B+ tree maintains balance by redistributing or merging underfull nodes. D3 records what this phase does instead, and why.
+- CMU 15-445/645, Tree Indexes notes (the Phase 3 reference): deletion in a B+ tree maintains balance by redistributing or merging underfull nodes. D3 adopts exactly that, with one precision about how the floor interacts with this engine's insert split distributions.
 
 ## Decisions
 
@@ -40,11 +40,13 @@ The rewrite is behavior preserving first: characterization tests pin the current
 
 A new `btree_delete` descends to the leaf, removes the cell, and decrements the row count. Removing a row can lower the maximum key of a subtree, so the separator maintenance mirrors the insert path: if the removed key was the leaf's maximum, the new maximum is written into the parent's separator cell, climbing the rightmost spine exactly as `update_parent_separator` does for inserts. Deleting a missing id reports row not found and changes nothing.
 
-### D3. The tree shrinks by unlinking and collapsing, not by merging
+### D3. Deletion maintains occupancy: redistribute, merge, collapse
 
-When a leaf empties, it is unlinked from its parent and its page is freed (D4). When an internal node is left with a single child, it is collapsed: its parent adopts the child in its place. When the root is left with a single child, the root absorbs the child's contents into the root page and frees the child page, the mirror image of root growth in Phase 3, so the root page number never changes (the Phase 3 invariant D2 holds in both directions).
+Deleting a row can underflow its leaf, and underflow is repaired on the spot, the way the references teach. The floors: a non root leaf holds at least 7 rows (half of 13, rounded up); a non root internal node holds at least 256 children. When a delete drops a node below its floor, the delete first tries to redistribute from an adjacent sibling under the same parent that can spare a row or a child subtree. If no sibling can spare, the node merges with a sibling: the combined contents are rewritten into one node, the other page is freed (D4), and the parent loses an entry, which can underflow the parent in turn, so the repair cascades up the same recorded path the insert splits climb. When the root is left with a single child, the root absorbs the child's contents into the root page and frees the child page, the mirror image of root growth in Phase 3, so the root page number never changes (the Phase 3 invariant D2 holds in both directions). When a leaf empties completely it is simply the extreme case of the same machinery: it merges away or is unlinked.
 
-What this phase deliberately does not do: redistribute or merge partially filled nodes. Under delete heavy workloads a leaf can sit below half full indefinitely. That is a space and fanout inefficiency, never a correctness problem, and it is recorded here as a known limitation with its reason: merging and redistribution are a separate design problem with their own failure modes, and deletion correctness, structural shrinkage, and page reuse are the right first step. SQLite's `balance()` and the CMU notes are the references when that work is scheduled.
+One precision, stated plainly so the design never overclaims: the half full floor is a delete path guarantee, not a file validity condition. Insert splits at the edges deliberately produce 13/1 distributions (append friendly, pinned by tests since Phase 2), so a tree built by inserts alone can hold a leaf below the floor, and the validator does not reject it. What deletion guarantees is local and exact: a delete never leaves its own neighborhood below the floor, empty structure is always removed, and occupancy damage is repaired where it happens instead of accumulating. The alternative, claiming a global invariant the insert path does not keep, would be a lie in the documentation.
+
+Separator and parent bookkeeping during redistribution and merging reuses the Phase 3 machinery: children are collected into an array, nodes are rewritten from arrays, and every separator is recomputed as a subtree maximum, so there is exactly one place in the codebase that knows how a node is laid out.
 
 ### D4. A freelist in the metadata page, SQLite shaped and simplified
 
@@ -60,6 +62,8 @@ Every page from 1 to the file's page count must be either reachable from the roo
 
 `UPDATE` locates the row by id and rewrites the username and/or email in its cell. Fixed size cells and an unchanged key mean no separator, structure, or count impact. Setting `id` is a syntax error by design: changing a primary key is a delete plus an insert, and the grammar should say so rather than imply otherwise.
 
+DELETE and UPDATE accept only the id predicate in this phase, also by design. A text predicate can match many rows, and a multi row mutation that fails halfway leaves the table in a state nobody chose. Single row operations keep failure semantics exact: the operation happened completely or not at all. Multi row predicates belong with transactions, which are Phase 5, where the atomicity exists to make them safe. SELECT keeps its text predicates (D7) because a read cannot half happen.
+
 ### D7. Text predicates are scan filters, and the docs will say so
 
 `WHERE username = ...` and `WHERE email = ...` filter through the scan cursor. There is no index on those columns, so these predicates cost a full scan; `docs/architecture.md` will state that plainly next to the grammar, the same honesty standard as the rest of the documentation. Result order remains key order.
@@ -73,6 +77,7 @@ Every page from 1 to the file's page count must be either reachable from the roo
 5. Deleting or updating a missing id changes nothing and reports row not found.
 6. UPDATE changes only the named fields; id, key order, and row count are untouched.
 7. A corrupt freelist (cycle, count mismatch, out of range head, a page both free and reachable) is rejected at open.
+8. A delete that underflows a node leaves that node's neighborhood at or above the occupancy floor, or removes the node: after deleting half the rows of a full tree in any order, no reachable non root leaf is empty, and the file's page count reflects the merges, not the historical peak.
 
 ## Implementation plan
 
@@ -80,15 +85,16 @@ Small commits on a branch, each verified with the full suite and the sanitizer s
 
 1. Characterization tests for the current parser, then the tokenizer and recursive descent parser carrying exactly the existing grammar. No behavior change.
 2. UPDATE end to end: grammar, `table_update` over a located cell rewrite, shell output, parser and database tests.
-3. DELETE storage: `btree_delete` with separator maintenance, leaf unlinking, internal collapse, root absorption, the freelist, and the validator's page accounting. The big step; it lands as one coherent storage change because its parts are only correct together.
+3. DELETE storage, in two commits because its halves fail differently. First leaf deletion: row removal, separator maintenance, leaf redistribution and merging, parent entry removal. Then the cascade: internal node redistribution and merging, root absorption, the freelist, and the validator's page accounting.
 4. DELETE grammar and shell wiring, with shell transcript tests.
 5. SELECT text predicates through the scan cursor.
 6. Mixed workload tests: a randomized model test interleaving inserts, deletes, and updates against a simple model (deterministic seed), a steady state page reuse test, a delete everything test, and freelist corruption tests.
-7. Documentation: README, architecture, file format, and the project skill describe the new grammar, the freelist fields, and the occupancy limitation from D3. The Phase 4 design is marked implemented, as Phase 3's was.
+7. Documentation: README, architecture, file format, and the project skill describe the new grammar, the freelist fields, and the occupancy rule from D3 stated with its exact scope. The Phase 4 design is marked implemented, as Phase 3's was.
 
 ## Risks
 
 - Root absorption must update the parent pointers of the absorbed node's children, the same failure class as root growth in Phase 3. The validator checks every parent pointer on open, and the delete everything test exercises absorption repeatedly, so a miss fails loudly.
+- A merge cascade touches every level of the tree in one operation, and a separator recomputed from the wrong subtree misroutes searches without breaking any single page. The guards are the ones Phase 3 established: nodes are only ever rewritten from collected child arrays with separators recomputed as subtree maxima, and the randomized model test reopens and fully scans after mixed delete workloads, so drift has nowhere to hide.
 - Freeing a page that is still reachable, or freeing one twice, corrupts silently until the next open. The exactly once accounting in D5 is the guard, and the randomized model test reopens the database so validation runs against the result.
 - Separator drift after deleting a leaf maximum would misroute later lookups without failing any single delete. Ordered scans and sampled finds after targeted deletes in step 6 exist to catch exactly this.
 - A parser rewrite can quietly change what the shell accepts. Characterization tests land before the replacement (step 1) for that reason.
