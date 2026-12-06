@@ -1,6 +1,6 @@
 # Phase 3 Design: Multi-Level B-Tree and Page Allocation
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented and merged in Phase 3. This document remains as the design record the implementation was built and reviewed against.
 **Date:** 2026-12-06
 **Depends on:** `docs/assessment.md` (Phase 1), Phase 2 completion.
 **Format impact:** None. The on-disk format does not change; format version stays 1.
