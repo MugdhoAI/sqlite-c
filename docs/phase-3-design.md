@@ -43,9 +43,15 @@ A split is performed in two phases. First, **reserve**: compute the tree height,
 
 The current validator rejects any internal node that is not the root and sizes its bookkeeping arrays by the compile-time page limit. The new validator walks any depth, records the depth of the first leaf and requires every other leaf at the same depth (the balance invariant from the references), checks non-root nodes are non-empty, and keeps every existing check: parent pointers, key ordering, separator equals left child's maximum, leaf chain order, full reachability, and the metadata row count. Bookkeeping is allocated for the actual page count of the file being opened.
 
-### D6. The table row view becomes dynamic and lazily sorted
+### D6. Delete the in-memory row copy; read through a cursor
 
-The table API keeps an in-memory copy of every row in a fixed array of 1,300 rows; at the new scale that array would need about 38 MB allocated on every open, and its sorted insertion shift makes bulk loading quadratic. Replace it with a growable array (doubling) that appends on insert and sorts lazily on first read after a change (the B-tree remains the source of truth and already answers point lookups). This keeps open cheap, bulk inserts near linear, and the public API unchanged.
+The table API keeps a second, in-memory copy of every row: a fixed array of 1,300 rows today, maintained in sorted order with an O(n) shift on every insert, and listed as risk R4 in the assessment because every future write operation must keep two representations consistent. At the new scale the copy would hold over 100,000 rows and bulk loading stays quadratic even with lazy sorting. The copy is the weakest part of the current architecture, and the engines this project is compared against carry the same crutch.
+
+Phase 3 removes it. The B-tree becomes the only representation of the rows, which is what its design already assumes: point lookups already bypass the copy today. In its place the table API exposes a scan cursor over the leaf chain: open a scan, read the current row, advance, close. `table_size` answers from the B-tree's row count. `table_row_at` is removed, and its callers (the shell's print loop and the tests) migrate to the cursor. Consequences, all favorable: inserts stop paying the array shift, opening a database no longer loads every row into memory, memory use stops scaling with the row count, and R4 is closed by construction rather than by discipline.
+
+### D7. Variable-length records: a format v2 decision, deferred on purpose
+
+The strongest engines store variable-length cells with a cell pointer array and in-page free space management; our fixed 293 byte cells waste most of a page on short values and cap a leaf at 13 rows. Adopting that layout is a format change: it invalidates every existing database and would double the risk of this phase, whose subject is tree growth, not record layout. The decision is recorded explicitly so it reads as a choice, not an omission: fixed cells stay for format version 1, and variable-length records are evaluated as the format v2 question at the start of Phase 4, alongside DELETE and page reuse, where record layout changes belong.
 
 ## Invariants the implementation must hold
 
@@ -56,6 +62,7 @@ The table API keeps an in-memory copy of every row in a fixed array of 1,300 row
 5. Every allocated page except page 0 is reachable from the root; the root is always the page named in the metadata.
 6. The metadata row count equals the number of rows stored in leaves.
 7. A failed insert leaves the tree byte-identical in structure: same pages, same counts, and the database still opens and validates.
+8. The B-tree is the only representation of the stored rows; no second in-memory copy exists to drift out of sync.
 
 ## Compatibility
 
@@ -65,14 +72,14 @@ Existing databases keep working. The node layouts, the metadata layout, and form
 
 1. Dynamic pager cache (D1 without the limit change), pager tests extended.
 2. Page limit 10,000; the two page-limit tests updated to the new bound.
-3. Dynamic, lazily sorted table row view (D6), with a bulk-load test.
+3. Cursor-based table reads (D6): the row copy is deleted, `table_row_at` is removed, the shell and tests migrate to scan cursors.
 4. Generalized validator (D5), still against two-level trees, corruption suite extended.
 5. Internal node splitting and root growth (D2, D3), with the reservation phase (D4).
-6. Scale tests: 20,000 rows inserted ascending, descending, and mixed, verified ordered and findable across reopen (this forces three levels: the third level appears once the root would need a 511th child, above 6,630 rows). A capacity test at the new scale. The R1 regression test: fill the database so the next split cannot reserve its pages, assert the insert reports table full and the database reopens with every prior row intact.
+6. Scale tests: 20,000 rows inserted ascending, descending, and mixed, verified ordered and findable across reopen (this forces three levels: the third level appears once the root would need a 511th child, above 6,630 rows). A capacity test at the new scale. The R1 regression test: fill the database so the next split cannot reserve its pages, assert the insert reports table full and the database reopens with every prior row intact. And a model-based randomized test: a deterministic seed drives tens of thousands of inserts in random order while a simple sorted in-memory model tracks the expected contents; the tree's full scan and sampled lookups must match the model exactly. This is the testing bar the serious engines set, and it is cheap to build now that reads go through a cursor.
 7. Documentation: architecture and file format notes updated in the same change set, README capacity statements corrected, benchmark run at the new scale.
 
 ## Risks
 
 - The root-copy step for an internal root must update every grandchild's parent pointer; a miss corrupts silently until the next open. The scale tests reopen the database, which runs the full validator, so a miss fails loudly in tests.
-- Lazy sorting changes when the row view is ordered; the shell and tests only read through `table_row_at`, which will guarantee order before returning, so no caller can observe the unsorted state.
+- Deleting the row copy touches every reader of the table API. The migration is mechanical (the shell's print loop and the test suite), and the suite's existing ordered-read assertions become cursor assertions with the same expected values, so coverage is preserved through the change.
 - Open-time validation is O(pages); at 10,000 pages it stays trivial, but this is recorded as the known cost that a future phase may need to revisit if the limit rises again.
