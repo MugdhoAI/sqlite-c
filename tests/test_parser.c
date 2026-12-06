@@ -195,6 +195,40 @@ static void test_insert_field_length_limits(void)
     assert(parse_statement(input, &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_characterization_spacing_and_suffixes(void)
+{
+    Statement statement;
+    assert(parse_statement("INSERT INTO users VALUES(7,'alice','alice@example.com')",
+                           &statement) == PARSER_OK);
+    assert(statement.row.id == 7);
+    assert(parse_statement("INSERT INTO users VALUES (7, 'alice', 'alice@example.com')",
+                           &statement) == PARSER_OK);
+    assert(parse_statement("SELECT * FROM users WHERE id=42", &statement) == PARSER_OK);
+    assert(statement.where_id == 42);
+    assert(parse_statement("SELECT * FROM users WHERE id = 0042;", &statement) == PARSER_OK);
+    assert(statement.where_id == 42);
+    assert(parse_statement("INSERT INTO users VALUES (3, 'alice smith', 'a@b.com');",
+                           &statement) == PARSER_OK);
+    assert(strcmp(statement.row.username, "alice smith") == 0);
+}
+
+static void test_characterization_rejections_hold(void)
+{
+    Statement statement;
+    assert(parse_statement(".exit ", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement(" ", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("INSERT INTO users VALUES (1, 'alice');",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("INSERT INTO users VALUES (1, 'alice', 'a@b.com', 'extra');",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("DELETE FROM users WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("UPDATE users SET username = 'x' WHERE id = 1;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("SELECT * FROM users WHERE username = 'alice';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+}
+
 int main(void)
 {
     test_insert();
@@ -214,5 +248,7 @@ int main(void)
     test_parse_rejects_zero_id();
     test_insert_rejects_empty_fields();
     test_insert_field_length_limits();
+    test_characterization_spacing_and_suffixes();
+    test_characterization_rejections_hold();
     return 0;
 }
