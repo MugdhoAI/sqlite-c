@@ -573,6 +573,13 @@ PagerResult pager_txn_begin(Pager *pager)
         return PAGER_INVALID_ARGUMENT;
     }
 
+    for (size_t page_number = 0; page_number < pager->num_pages; ++page_number) {
+        if (pager->pages[page_number] != NULL &&
+            pager_flush(pager, page_number) != PAGER_OK) {
+            return PAGER_IO_ERROR;
+        }
+    }
+
     FILE *journal = fopen(pager->journal_filename, "w+b");
     if (journal == NULL) {
         return PAGER_IO_ERROR;

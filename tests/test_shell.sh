@@ -55,3 +55,13 @@ if [ "$count" != "2" ]; then
 fi
 
 rm -f "$database"
+
+rm -f "$database" "$database-journal"
+output=$(printf "BEGIN;\nINSERT INTO users VALUES (1, 'alice', 'alice@example.com');\nROLLBACK;\nSELECT * FROM users;\nBEGIN;\nINSERT INTO users VALUES (2, 'bob', 'bob@example.com');\nCOMMIT;\nSELECT * FROM users;\nCOMMIT;\nBEGIN;\nBEGIN;\nROLLBACK;\n.exit\n" | ./build/sqlite-c)
+if printf '%s\n' "$output" | grep -q "1 | alice"; then
+    echo "rolled back row still visible" >&2
+    exit 1
+fi
+printf '%s\n' "$output" | grep -q "2 | bob | bob@example.com"
+printf '%s\n' "$output" | grep -q "error: no transaction is active"
+printf '%s\n' "$output" | grep -q "error: cannot start a transaction within a transaction"

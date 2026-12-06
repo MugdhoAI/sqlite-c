@@ -449,6 +449,20 @@ static int parse_delete(Lexer *lexer, Statement *statement)
     return 1;
 }
 
+static int parse_txn_control(Lexer *lexer, Statement *statement, StatementType type)
+{
+    if (word_is(lexer, "transaction")) {
+        lex_next(lexer);
+    }
+
+    if (!expect_end(lexer)) {
+        return 0;
+    }
+
+    statement->type = type;
+    return 1;
+}
+
 ParserResult parse_statement(const char *input, Statement *statement)
 {
     if (input == NULL || statement == NULL) {
@@ -489,6 +503,15 @@ ParserResult parse_statement(const char *input, Statement *statement)
     } else if (word_is(&lexer, "delete")) {
         lex_next(&lexer);
         parsed = parse_delete(&lexer, statement);
+    } else if (word_is(&lexer, "begin")) {
+        lex_next(&lexer);
+        parsed = parse_txn_control(&lexer, statement, STATEMENT_BEGIN);
+    } else if (word_is(&lexer, "commit")) {
+        lex_next(&lexer);
+        parsed = parse_txn_control(&lexer, statement, STATEMENT_COMMIT);
+    } else if (word_is(&lexer, "rollback")) {
+        lex_next(&lexer);
+        parsed = parse_txn_control(&lexer, statement, STATEMENT_ROLLBACK);
     }
 
     return parsed ? PARSER_OK : PARSER_SYNTAX_ERROR;

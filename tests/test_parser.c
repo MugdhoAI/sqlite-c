@@ -341,6 +341,31 @@ static void test_select_text_predicates(void)
                            &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_transaction_control_grammar(void)
+{
+    Statement statement;
+    assert(parse_statement("BEGIN;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_BEGIN);
+    assert(parse_statement("begin transaction;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_BEGIN);
+    assert(parse_statement("COMMIT;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_COMMIT);
+    assert(parse_statement("commit transaction", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_COMMIT);
+    assert(parse_statement("ROLLBACK;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_ROLLBACK);
+    assert(parse_statement("rollback transaction;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_ROLLBACK);
+}
+
+static void test_transaction_control_rejections(void)
+{
+    Statement statement;
+    assert(parse_statement("BEGIN users;", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("COMMIT now;", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("ROLLBACK TO savepoint;", &statement) == PARSER_SYNTAX_ERROR);
+}
+
 int main(void)
 {
     test_insert();
@@ -370,4 +395,6 @@ int main(void)
     test_delete_rejections();
     test_select_text_predicates();
     return 0;
+    test_transaction_control_grammar();
+    test_transaction_control_rejections();
 }

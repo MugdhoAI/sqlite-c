@@ -516,8 +516,8 @@ static void test_flush_failure_on_full_device_is_reported(void)
 
     Row row = make_row(1);
     assert(table_insert(table, &row) == SQLITE_IO_ERROR);
-    assert(table_rollback(table) == SQLITE_IO_ERROR);
-    assert(table_close(table) == SQLITE_OK);
+    assert(table_rollback(table) == SQLITE_NO_TRANSACTION);
+    assert(table_close(table) == SQLITE_IO_ERROR);
 }
 
 static void test_open_rejects_missing_directory(void)
