@@ -296,6 +296,101 @@ static void test_corrupt_child_reference_is_rejected(void)
     remove(filename);
 }
 
+static void test_capacity_limit_is_exact(void)
+{
+    const char *filename = "build/test_capacity.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    const int max_rows = 1274;
+    for (int id = 1; id <= max_rows; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_size(table) == (size_t)max_rows);
+
+    Row overflow = make_row(max_rows + 1);
+    assert(table_insert(table, &overflow) == SQLITE_TABLE_FULL);
+    assert(table_size(table) == (size_t)max_rows);
+
+    assert(table_close(table) == SQLITE_OK);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == (size_t)max_rows);
+
+    Row found = {0};
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(table_find(table, max_rows, &found) == SQLITE_OK);
+    assert(found.id == max_rows);
+
+    const Row *last = table_row_at(table, (size_t)max_rows - 1U);
+    assert(last != NULL);
+    assert(last->id == max_rows);
+
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
+static void test_trailing_zero_page_is_rejected(void)
+{
+    const char *filename = "build/test_trailing_page.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "ab");
+    assert(file != NULL);
+    unsigned char page[PAGE_SIZE] = {0};
+    assert(fwrite(page, sizeof(page), 1U, file) == 1U);
+    assert(fclose(file) == 0);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
+static void test_descending_insert_at_scale(void)
+{
+    const char *filename = "build/test_descending.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    const int rows = 300;
+    for (int id = rows; id >= 1; --id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_size(table) == (size_t)rows);
+
+    table_destroy(table);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == (size_t)rows);
+
+    for (size_t i = 0; i < table_size(table); ++i) {
+        const Row *row = table_row_at(table, i);
+        assert(row != NULL);
+        assert(row->id == (int)i + 1);
+    }
+
+    Row found = {0};
+    assert(table_find(table, 1, &found) == SQLITE_OK);
+    assert(table_find(table, 150, &found) == SQLITE_OK);
+    assert(table_find(table, rows, &found) == SQLITE_OK);
+    assert(found.id == rows);
+
+    table_destroy(table);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -303,6 +398,9 @@ int main(void)
     test_btree_mixed_insertion_order();
     test_lookup();
     test_validation();
+    test_capacity_limit_is_exact();
+    test_trailing_zero_page_is_rejected();
+    test_descending_insert_at_scale();
     test_corrupt_node_count_is_rejected();
     test_corrupt_metadata_page_is_rejected();
     test_partial_page_database_is_reported_as_corrupt();
