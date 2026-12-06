@@ -36,3 +36,13 @@ Use the bug report template and include the smallest reproduction you can find, 
 ## Scope
 
 The engine is deliberately small: one table, fixed size rows, a small SQL grammar, no concurrency. Changes that deepen the existing mechanisms (correctness, durability, teaching value) are in scope; growing the surface toward a general purpose database is not, unless a phase of the long term plan calls for it.
+
+## Review expectations
+
+A review checks, in this order: correctness (does the test suite, including the new tests, actually pin the behavior), the strict warning flags, documentation updated in the same pull request where behavior or format changed, and scope (one logical change, nothing unrelated riding along). CI must be green on every job, including the sanitizer job, before a merge.
+
+The maintainer aims to give a first response to every issue and pull request within a week. Silence longer than that is a process failure on the project's side, not a judgment on the contribution, and a polite ping after a week is welcome.
+
+## Releases
+
+Versions tag states of the engine on main; there is no release branch. Release notes summarize behavior changes in plain language and always call out file format changes explicitly: a format version bump is the headline of its release, never a footnote, and the notes state what happens to databases written by the previous version. A release is cut when a phase of the long term plan or a milestone completes, not on a calendar schedule.
