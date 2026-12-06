@@ -110,6 +110,16 @@ Against SQLite 3.45.1, measured under an identical durability contract (docs/ben
 
 The storage design supports up to 10,000 pages and a multi level B tree: internal nodes split, the tree grows one level at a time at the root, and inserts reserve the pages a split cascade needs before changing anything, so a failed insert never leaves a partial split behind. Measured with ascending inserts on the development machine, a database holds 129,480 rows before reporting table full.
 
+## Documentation
+
+- [Getting started](docs/getting-started.md): the shell in five minutes, and embedding the engine in a C program.
+- [How the B-tree works](docs/btree.md): pages, lookups, splits, merges, and page reuse, taught with worked examples.
+- [API reference](docs/api.md): every public function, its contract, and the error codes.
+- [File format](docs/file-format.md): the byte level layout of the database and its rollback journal.
+- [Architecture](docs/architecture.md): how the shell, parser, table API, B-tree, and pager fit together.
+- [Benchmarks](docs/benchmarks.md): the engine measured against SQLite under an identical durability contract.
+- [Contributing](CONTRIBUTING.md): how to build, test, and propose changes.
+
 ## Architecture
 
 ```text
@@ -125,7 +135,7 @@ The storage design supports up to 10,000 pages and a multi level B tree: interna
                      B tree
                   ┌────┴────┐
                   │         │
-             Leaf pages  Root index
+             Leaf pages  Internal pages
                   │
                   ▼
                  Pager
@@ -146,17 +156,17 @@ The storage design supports up to 10,000 pages and a multi level B tree: interna
 
 ### Table API
 
-`src/database.c` validates rows and exposes the public table operations used by the shell and tests. It maintains the ordered in memory result view used by the shell. Use `table_close` when the caller needs to detect persistence failures; `table_destroy` remains a compatibility wrapper.
+`src/database.c` validates rows and exposes the public table operations used by the shell and tests, including the transaction controls. The shell reads rows back through a scan cursor over the leaf chain. Use `table_close` when the caller needs to detect persistence failures; `table_destroy` remains a compatibility wrapper. The full API, with each function's contract, is documented in docs/api.md.
 
 The persistent source of truth is the B tree.
 
 ### B tree
 
-`src/btree.c` stores rows in ordered leaf pages.
+`src/btree.c` stores rows in ordered leaf pages, linked in key order, under internal pages that route by separator keys. The tree is multi level: any full node on the insertion path can split, internal nodes included, and splits reserve the pages the cascade needs before changing anything, so a failed insert never leaves a partial split behind.
 
-Leaf pages contain fixed size row cells and a pointer to the next leaf. The current internal root stores child page numbers and separator keys. When a leaf becomes full, it is split and the new sibling is inserted into its parent.
+The root page never moves. When the first leaf split occurs, the original root page is converted in place into an internal node and the previous leaf contents move into a new child page; when a root with one child shrinks, it absorbs that child in place.
 
-The root remains stable when the first leaf split occurs by converting the original root page into an internal node and moving the previous leaf contents into a new child page.
+Deletion maintains occupancy. A non root leaf keeps at least 7 rows and a non root internal node at least 256 children: an underfull node redistributes from a sibling or merges with one, freeing a page onto a freelist stored in the metadata page, and freed pages are reused before the file grows. docs/btree.md teaches the whole mechanism with worked examples.
 
 On open, the engine checks database metadata and B tree structure, including node types and capacities, page references, parent links, key ordering, separator values, leaf links, and the metadata row count. These checks reject the malformed metadata and B tree structures covered by the implementation; they do not guarantee detection of every possible corrupt row field or malformed database file.
 
@@ -179,6 +189,8 @@ magic
 format version
 root page number
 row count
+freelist head page
+freelist page count
 ```
 
 B tree pages use a compact fixed layout designed to keep the storage implementation understandable.
@@ -187,7 +199,7 @@ B tree pages use a compact fixed layout designed to keep the storage implementat
 
 The benchmark inserts 1,000 rows through the public table API, then flushes the database pages. It reports process CPU time from `clock()`, including both the insert loop and the flush but excluding database opening. It is intended for repeatable local comparisons rather than as a claim of production database performance.
 
-The current write path keeps modified pages in the pager cache during inserts and persists them during an explicit flush. This avoids performing a file write and fflush for every inserted row.
+Every statement runs inside a transaction: on its own it commits by itself, journal first and synced, which is the price of the durability guarantee. The benchmark therefore loads its 1,000 rows inside one explicit transaction, so the number reflects insert throughput rather than commit cost. docs/benchmarks.md prices both shapes against SQLite.
 
 Run it with:
 
@@ -215,6 +227,10 @@ The test suite covers:
 - SQL parser overflow handling
 - Oversized shell command rejection
 - Checked close and persistence errors
+- Transactions: commit, rollback, nested and inactive transaction errors
+- Crash recovery from forged journals and a killed shell process
+- Delete occupancy floors, page reuse, and a 6,000 operation mixed workload checked against a model
+- Text predicates on SELECT, UPDATE, and DELETE
 
 Run the full test suite:
 
@@ -282,6 +298,16 @@ INSERT INTO users VALUES (1, 'alice', 'alice@example.com');
 SELECT * FROM users;
 
 SELECT * FROM users WHERE id = 1;
+
+SELECT * FROM users WHERE username = 'alice';
+
+UPDATE users SET email = 'alice@newmail.com' WHERE id = 1;
+
+DELETE FROM users WHERE id = 1;
+
+BEGIN;
+COMMIT;
+ROLLBACK;
 ```
 
 A legacy short insert form is also retained for quick experiments.
@@ -290,7 +316,7 @@ A legacy short insert form is also retained for quick experiments.
 
 ### Fixed size pages
 
-Using 4096 byte pages keeps the pager and B tree layout predictable. The trade off is that the current implementation has a deliberately small capacity and does not attempt to model SQLite's full page management system.
+Using 4096 byte pages keeps the pager and B tree layout predictable. The file holds at most 10,000 pages; the trade off is a hard capacity ceiling (129,480 rows measured) rather than SQLite's effectively unbounded file growth.
 
 ### Fixed size rows
 
@@ -300,9 +326,9 @@ Rows use fixed size username and email fields. This makes serialization straight
 
 The on disk format is intentionally simple instead of matching SQLite's format. This keeps the implementation focused on database engineering concepts rather than compatibility work.
 
-### Root only internal routing
+### A root page that never moves
 
-The current implementation supports an internal root with multiple leaf children. Splitting deeper internal levels is deferred. This is a conscious scope boundary rather than an attempt to claim a production ready B tree implementation.
+The metadata page points at one fixed root page, and growth and shrinkage both rewrite that page in place instead of relocating the root. This keeps opening a database trivial (the root is always where the metadata says) at the cost of the copy and absorption work described in docs/btree.md.
 
 ### Small SQL grammar
 
@@ -315,7 +341,7 @@ sqlite-c/
 ├── include/       public interfaces
 ├── src/           database, B tree, pager, parser, shell
 ├── tests/         database, pager, and parser tests
-├── bench/         insertion benchmark
+├── bench/         insertion benchmark and the SQLite comparison harness
 ├── docs/          architecture notes and visual documentation
 ├── .github/       CI workflow
 ├── Makefile       build, test, and benchmark targets
