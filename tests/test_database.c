@@ -1048,6 +1048,145 @@ static void test_delete_everything_from_deep_tree(void)
     remove(filename);
 }
 
+static long file_size_of(const char *filename)
+{
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+    assert(fseek(file, 0L, SEEK_END) == 0);
+    long size = ftell(file);
+    assert(size > 0);
+    fclose(file);
+    return size;
+}
+
+static void test_freelist_reuse_bounds_file_size(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 2000; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_close(table) == SQLITE_OK);
+    long peak_size = file_size_of(filename);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    for (int id = 1; id <= 1495; ++id) {
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+    for (int id = 5001; id <= 6495; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_size(table) == 2000U);
+
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+    int expected = 1496;
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        if (expected == 2001) {
+            expected = 5001;
+        }
+        assert(row.id == expected);
+        ++expected;
+    }
+    table_scan_close(cursor);
+    assert(table_close(table) == SQLITE_OK);
+
+    assert(file_size_of(filename) <= peak_size);
+
+    uint32_t head = 0U;
+    uint32_t free_count = 0U;
+    read_freelist(filename, &head, &free_count);
+    assert(free_count < 20U);
+    remove(filename);
+}
+
+static uint32_t probe_u32(const unsigned char *page, size_t offset)
+{
+    return (uint32_t)page[offset] | ((uint32_t)page[offset + 1U] << 8U) |
+           ((uint32_t)page[offset + 2U] << 16U) |
+           ((uint32_t)page[offset + 3U] << 24U);
+}
+
+static void test_internal_floor_after_mass_delete(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int id = 1; id <= 40000; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    for (int id = 1; id <= 30000; ++id) {
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+    assert(table_size(table) == 10000U);
+    assert(table_close(table) == SQLITE_OK);
+
+    long size = file_size_of(filename);
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+    unsigned char *data = malloc((size_t)size);
+    assert(data != NULL);
+    assert(fread(data, 1, (size_t)size, file) == (size_t)size);
+    fclose(file);
+
+    size_t page_total = (size_t)size / 4096U;
+    unsigned char *is_free = calloc(page_total, sizeof(*is_free));
+    assert(is_free != NULL);
+
+    uint32_t root_page = probe_u32(data, 8U);
+    uint32_t free_page = probe_u32(data, 16U);
+    while (free_page != 0U) {
+        assert(free_page < page_total);
+        is_free[free_page] = 1U;
+        free_page = probe_u32(data + ((size_t)free_page * 4096U), 0U);
+    }
+
+    size_t internal_seen = 0;
+    for (size_t page_number = 1; page_number < page_total; ++page_number) {
+        if (is_free[page_number] != 0U) {
+            continue;
+        }
+        const unsigned char *page = data + (page_number * 4096U);
+        if (page[0] == 2U && page_number != root_page) {
+            uint32_t children = probe_u32(page, 8U) + 1U;
+            assert(children >= 256U);
+            ++internal_seen;
+        }
+    }
+    assert(internal_seen >= 1U);
+    free(is_free);
+    free(data);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+    int expected = 30001;
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        assert(row.id == expected);
+        ++expected;
+    }
+    table_scan_close(cursor);
+    assert(expected == 40001);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -1085,4 +1224,6 @@ int main(void)
     test_delete_redistributes_then_merges();
     test_delete_merges_and_absorbs_root();
     test_delete_everything_from_deep_tree();
+    test_freelist_reuse_bounds_file_size();
+    test_internal_floor_after_mass_delete();
 }
