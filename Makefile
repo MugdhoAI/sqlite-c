@@ -11,7 +11,9 @@ OBJECTS := $(SOURCES:$(SRC_DIR)/%.c=$(BUILD_DIR)/%.o)
 TARGET := $(BUILD_DIR)/sqlite-c
 TEST_TARGET := $(BUILD_DIR)/test_database
 
-.PHONY: all clean test benchmark
+.PHONY: all clean test benchmark compare
+
+SQLITE_DIR ?=
 
 all: $(TARGET)
 
@@ -41,6 +43,16 @@ $(BUILD_DIR)/benchmark: bench/benchmark.c $(SRC_DIR)/database.c $(SRC_DIR)/btree
 
 benchmark: $(BUILD_DIR)/benchmark
 	./$(BUILD_DIR)/benchmark
+
+$(BUILD_DIR)/sqlite3.o: | $(BUILD_DIR)
+	@test -n "$(SQLITE_DIR)" || { echo "error: set SQLITE_DIR to the directory holding sqlite3.c and sqlite3.h from the SQLite amalgamation"; exit 1; }
+	$(CC) -O2 -std=c11 -I$(SQLITE_DIR) -c $(SQLITE_DIR)/sqlite3.c -o $@
+
+$(BUILD_DIR)/compare: bench/compare.c $(BUILD_DIR)/database.o $(BUILD_DIR)/btree.o $(BUILD_DIR)/pager.o $(BUILD_DIR)/sqlite3.o | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -I$(SQLITE_DIR) bench/compare.c $(BUILD_DIR)/database.o $(BUILD_DIR)/btree.o $(BUILD_DIR)/pager.o $(BUILD_DIR)/sqlite3.o -o $@ -lpthread -ldl
+
+compare: $(BUILD_DIR)/compare
+	./$(BUILD_DIR)/compare
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)

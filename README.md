@@ -88,6 +88,10 @@ Every statement runs inside a transaction. BEGIN, COMMIT and ROLLBACK group stat
 
 ![sqlite-c persistence demonstration](docs/images/persistence.png)
 
+## Benchmarks
+
+Against SQLite 3.45.1, measured under an identical durability contract (docs/benchmarks.md has the full methodology and table): SQLite loads and writes 1.3x to 2.3x faster and its file is 7.9x smaller, because variable length records pack roughly 102 rows per page against 13 fixed size rows here. sqlite-c reads faster on this workload shape, 13.5x on point lookups and 5.1x on full scans, a gap verified not to be a page cache artifact. Both numbers are this machine's; the document says exactly what was measured and what it does and does not claim.
+
 ## What is implemented
 
 | Component | Implementation |
@@ -322,7 +326,7 @@ sqlite-c/
 
 The next meaningful extensions are:
 
-- Benchmarking against SQLite with repeatable reporting
+- Optimization driven by the Phase 6 benchmarks in docs/benchmarks.md
 - Variable length records, the open format v2 question
 - Savepoints and nested transaction scopes
 - A write ahead log mode for concurrent readers
