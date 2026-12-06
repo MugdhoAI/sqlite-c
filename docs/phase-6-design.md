@@ -1,6 +1,6 @@
 # Phase 6 Design: Benchmarking Against SQLite
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented. Results in `docs/benchmarks.md`, shipped in the Phase 6 pull request.
 **Date:** 2026-12-06
 **Depends on:** Phases 1 to 5 (implemented). The Phase 5 README names this phase's deliverable: benchmarking against SQLite with repeatable reporting.
 **Format impact:** None. This phase adds a benchmark harness and a results document; the engine does not change.
@@ -29,7 +29,7 @@ A comparison is only as honest as its contract. Both engines get:
 ### D2. Workloads
 
 - **W1, bulk load**: 100,000 inserts inside one transaction.
-- **W2, autocommit inserts**: 2,000 inserts, each its own transaction. This is the durability bound workload: it prices one commit.
+- **W2, autocommit inserts**: 500 inserts, each its own transaction (sized down from 2,000 during implementation: on this storage one durable commit costs tens of milliseconds, so the larger count measures endurance rather than the price of a commit; 500 commits estimate that price tightly). This is the durability bound workload: it prices one commit.
 - **W3, point lookups**: 50,000 finds by id, ids chosen by the suite's deterministic generator, against the W1 table.
 - **W4, full scan**: read every row in key order.
 - **W5, updates**: 10,000 updates of random ids inside one transaction.
@@ -64,3 +64,8 @@ Every read workload accumulates a checksum over what it actually read (ids and f
 2. Every published number reproduces by running `make compare` on the recorded environment within normal machine noise.
 3. The results document states the contract, the environment, and the losses as plainly as the wins.
 4. The engine's own suite and sanitizer builds stay green; the harness is not part of the default test path.
+
+## Implementation notes
+
+- The read results were surprising enough (sqlite-c ahead on W3 and W4) that a control run was made before publishing: SQLite with its page cache raised from the 2 MB default to 16 MB. The gap barely moved, so the published reading attributes it to the read path's shape, not to caching. The control numbers are quoted in `docs/benchmarks.md`.
+- The harness interleaves engines per repetition and verifies read checksums across engines on every run, as D4 requires; a mismatch aborts the run unpublished.
