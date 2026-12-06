@@ -11,16 +11,16 @@
   <img src="https://img.shields.io/badge/language-C11-00599C" alt="C11">
 </p>
 
-**sqlite-c** is a learning project that implements a minimal relational database engine in C11. It follows SQLite's design ideas while keeping the storage engine small enough to study: fixed size pages, B-tree indexing, SQL parsing, and persistence.
+**sqlite-c** is a relational database engine built from scratch in C11, small enough to study end to end and complete enough to show how a real engine works: a multi level B-tree over fixed size pages, a hand written SQL parser, and its own persistent file format. It stores over 129,000 rows in a single table, a figure measured by its own scale tests, and every capability listed here is covered by the test suite.
 
-This project uses its own database file format. It is **not compatible with SQLite database files** and is not intended to replace SQLite.
+This project uses its own database file format. It is **not compatible with SQLite database files** and is not intended to replace SQLite. It exists to make the mechanisms inside SQLite class engines explicit, in code you can read in an afternoon.
 
 <table>
   <tr>
-    <td align="center" width="20%"><strong>SQL Support</strong><br><sub>INSERT, SELECT, WHERE</sub></td>
-    <td align="center" width="20%"><strong>B-Trees</strong><br><sub>Ordered storage and lookup</sub></td>
-    <td align="center" width="20%"><strong>Page Storage</strong><br><sub>4096-byte pages and pager</sub></td>
-    <td align="center" width="20%"><strong>Built-in Tests</strong><br><sub>Parser, pager, persistence</sub></td>
+    <td align="center" width="20%"><strong>SQL Support</strong><br><sub>INSERT, SELECT, UPDATE, WHERE</sub></td>
+    <td align="center" width="20%"><strong>B-Trees</strong><br><sub>Multi level, splits at any depth</sub></td>
+    <td align="center" width="20%"><strong>Page Storage</strong><br><sub>4096-byte pages, up to 10,000 pages</sub></td>
+    <td align="center" width="20%"><strong>Built-in Tests</strong><br><sub>Unit, scale and randomized model tests</sub></td>
     <td align="center" width="20%"><strong>Simple API</strong><br><sub>Small C interface</sub></td>
   </tr>
 </table>
@@ -58,6 +58,9 @@ db > SELECT * FROM users;
 2 | bob | bob@example.com
 db > SELECT * FROM users WHERE id = 2;
 2 | bob | bob@example.com
+db > UPDATE users SET email = 'bob@newmail.com' WHERE id = 2;
+db > SELECT * FROM users WHERE id = 2;
+2 | bob | bob@newmail.com
 db > .btree
 ...
 db > .exit
