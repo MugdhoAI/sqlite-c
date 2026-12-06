@@ -19,7 +19,8 @@ typedef struct {
     FILE *file;
     size_t file_length;
     size_t num_pages;
-    void *pages[TABLE_MAX_PAGES];
+    void **pages;
+    size_t pages_capacity;
 } Pager;
 
 Pager *pager_open(const char *filename, PagerResult *result);

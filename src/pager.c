@@ -66,6 +66,16 @@ Pager *pager_open(const char *filename, PagerResult *result)
         return NULL;
     }
 
+    size_t initial_capacity = pager->num_pages < 16U ? 16U : pager->num_pages;
+    pager->pages = calloc(initial_capacity, sizeof(*pager->pages));
+    if (pager->pages == NULL) {
+        fclose(file);
+        free(pager);
+        *result = PAGER_IO_ERROR;
+        return NULL;
+    }
+    pager->pages_capacity = initial_capacity;
+
     return pager;
 }
 
@@ -88,8 +98,34 @@ PagerResult pager_close(Pager *pager)
     if (fclose(pager->file) != 0) {
         result = PAGER_IO_ERROR;
     }
+    free(pager->pages);
     free(pager);
     return result;
+}
+
+static PagerResult ensure_page_slot(Pager *pager, size_t page_number)
+{
+    if (page_number < pager->pages_capacity) {
+        return PAGER_OK;
+    }
+
+    size_t capacity = pager->pages_capacity == 0U ? 16U : pager->pages_capacity;
+    while (capacity <= page_number) {
+        capacity *= 2U;
+    }
+
+    void **pages = realloc(pager->pages, capacity * sizeof(*pages));
+    if (pages == NULL) {
+        return PAGER_IO_ERROR;
+    }
+
+    for (size_t i = pager->pages_capacity; i < capacity; ++i) {
+        pages[i] = NULL;
+    }
+
+    pager->pages = pages;
+    pager->pages_capacity = capacity;
+    return PAGER_OK;
 }
 
 void *pager_get_page(Pager *pager, size_t page_number, PagerResult *result)
@@ -102,6 +138,11 @@ void *pager_get_page(Pager *pager, size_t page_number, PagerResult *result)
 
     if (page_number >= TABLE_MAX_PAGES) {
         *result = PAGER_OUT_OF_PAGES;
+        return NULL;
+    }
+
+    if (ensure_page_slot(pager, page_number) != PAGER_OK) {
+        *result = PAGER_IO_ERROR;
         return NULL;
     }
 
