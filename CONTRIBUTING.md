@@ -1,59 +1,38 @@
-# Contributing to sqlite-c
+# Contributing
 
-Thank you for considering a contribution to sqlite-c. Contributions may include bug fixes, regression tests, documentation improvements, and focused improvements to the SQL parser, storage engine, pager, or B tree.
+Thanks for your interest. sqlite-c is an educational database engine: contributions that make the engine more correct, clearer, or better taught are the ones that fit. This guide covers the mechanics; the project's [.agents skill](.agents/skills/sqlite-c/SKILL.md) and the phase design documents in docs/ describe the engineering standards in depth.
 
-## Before you start
+## Build and test
 
-Check existing issues and pull requests before starting work. Discuss substantial changes to the database file format, page layout, SQL behavior, or storage architecture before implementing them. The file format is project specific and is not compatible with SQLite database files.
-
-## Development setup
-
-The project requires a C compiler and GNU Make or a compatible make implementation. From the repository root, build and run the tests:
+Requirements: a C11 compiler and GNU Make. No other dependencies.
 
 ```bash
-make
-make test
-```
-
-The build uses C11 and strict compiler warnings, including `-Werror`. Keep new code compatible with the project's compiler settings. Build outputs are written to `build/`.
-
-To run the insertion benchmark:
-
-```bash
+make          # build the shell and test binaries into build/
+make test     # run the full suite
 make benchmark
 ```
 
-Benchmark results depend on the compiler, flags, operating system, and machine. Do not present one local result as a general performance guarantee.
+Before proposing a change, also run the suite the way CI does, under the sanitizers:
 
-## Storage and correctness expectations
+```bash
+make clean
+make test CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+```
 
-Database changes must preserve file and tree invariants, or explicitly document and test an intentional format change.
+The project's warning flags are strict and treated as errors. Code that does not compile cleanly under them is not ready. (When switching between sanitizer and normal builds, run `make clean` first; stale objects from one flag set break the other's links.)
 
-- Add regression tests for bugs and edge cases.
-- Test persistence by closing and reopening a database when a change affects stored data.
-- For B tree changes, consider key ordering, leaf links, parent references, separator keys, page capacities, and root behavior.
-- For pager or file-format changes, test invalid input, truncated or malformed files, and error paths where relevant.
-- Check allocation, file I/O, and close/flush failures rather than assuming they succeed.
-- Do not claim compatibility with SQLite's file format or unsupported SQL features.
+## How changes land
 
-Where available, run the repository's sanitizer and CI checks. If a sanitizer or compiler is unavailable locally, state that limitation rather than implying the check passed.
-
-## Pull request expectations
-
-A good pull request should:
-
-- Explain the problem and the implementation approach.
-- Stay focused and avoid unrelated refactoring.
-- Include tests that fail before the fix and pass after it for bug fixes.
-- Pass `make test` and the relevant CI checks, or document a reproducible existing failure.
-- Update the README when supported behavior, limitations, build steps, or the file format changes.
-- Avoid committing build outputs, database files, editor files, or unrelated generated artifacts.
-- Respect the project's MIT License and any applicable third-party licenses.
+- One logical change per pull request. Refactors, behavior changes, and documentation for different concerns travel separately.
+- Small commits with messages that say what changed and why.
+- Pull requests are merged with a regular merge, never squashed, so every commit survives into main.
+- Every behavior change comes with tests, and the tests should fail without the change. The suite includes scale and randomized model tests; if your change touches the B-tree, the pager, or transactions, expect those to be the interesting ones.
+- If your change alters behavior, the file format, or the API, update the documentation in the same pull request: README.md, docs/architecture.md, docs/file-format.md, or docs/api.md, whichever a reader would consult.
 
 ## Reporting bugs
 
-Include steps to reproduce the issue, expected and actual behavior, compiler and operating system details where relevant, and sanitized error output. Do not attach private data or unrelated database contents.
+Use the bug report template and include the smallest reproduction you can find, starting from an empty database where possible. A database file that demonstrates the problem, especially one left behind by a crash, is worth more than a long description.
 
-## License
+## Scope
 
-By submitting a contribution, you agree that your contribution is provided under the project's [MIT License](LICENSE). You retain the copyright to your contribution, subject to the license terms.
+The engine is deliberately small: one table, fixed size rows, a small SQL grammar, no concurrency. Changes that deepen the existing mechanisms (correctness, durability, teaching value) are in scope; growing the surface toward a general purpose database is not, unless a phase of the long term plan calls for it.
