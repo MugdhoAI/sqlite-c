@@ -296,6 +296,102 @@ static void test_corrupt_child_reference_is_rejected(void)
     remove(filename);
 }
 
+static void test_wrong_magic_is_rejected(void)
+{
+    const char *filename = "build/test_wrong_magic.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    write_u32_le(file, 0L, 0x53514c44U);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
+static void test_wrong_format_version_is_rejected(void)
+{
+    const char *filename = "build/test_wrong_version.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    write_u32_le(file, 4L, 2U);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
+static void test_root_page_out_of_range_is_rejected(void)
+{
+    const char *filename = "build/test_root_range.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    write_u32_le(file, 8L, 99U);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
+static void test_separator_mismatch_is_rejected(void)
+{
+    const char *filename = "build/test_separator.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    write_u32_le(file, (long)PAGE_SIZE + 20L, 999U);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
+static void test_parent_pointer_mismatch_is_rejected(void)
+{
+    const char *filename = "build/test_parent.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    write_u32_le(file, 3L * (long)PAGE_SIZE + 4L, 2U);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
+static void test_leaf_keys_out_of_order_are_rejected(void)
+{
+    const char *filename = "build/test_key_order.db";
+    create_database_with_split(filename);
+
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    write_u32_le(file, 3L * (long)PAGE_SIZE + 16L, 13U);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table == NULL);
+    assert(result == SQLITE_CORRUPT);
+    remove(filename);
+}
+
 static void test_capacity_limit_is_exact(void)
 {
     const char *filename = "build/test_capacity.db";
@@ -406,5 +502,11 @@ int main(void)
     test_partial_page_database_is_reported_as_corrupt();
     test_database_exceeding_page_limit_reports_table_full();
     test_corrupt_child_reference_is_rejected();
+    test_wrong_magic_is_rejected();
+    test_wrong_format_version_is_rejected();
+    test_root_page_out_of_range_is_rejected();
+    test_separator_mismatch_is_rejected();
+    test_parent_pointer_mismatch_is_rejected();
+    test_leaf_keys_out_of_order_are_rejected();
     return 0;
 }
