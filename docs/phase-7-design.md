@@ -1,6 +1,6 @@
 # Phase 7 design: developer experience and documentation
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented, shipped in the Phase 7 pull request.
 
 Phase 7 of the long term plan: teach the system. The plan's deliverables are architecture docs, file format and page layout specs, B-tree explanations, API docs, build and test instructions, examples and tutorials, and issue and PR templates. The standard is the plan's own: documentation that teaches rather than advertises, good enough that a new developer can understand the project on their own. Phases 1 to 6 built the engine and measured it; this phase makes that work legible to someone who was not in the room.
 
@@ -72,3 +72,8 @@ Documentation is verified like code in this phase:
 - **Tutorial rot**: outputs drift as the engine changes. Mitigated by D6 now and by keeping shown outputs small and stable (row contents and counts, not timings).
 - **Teaching the aspirational system**: the failure D1 exists to prevent; the audit precedes all writing.
 - **Volume over clarity**: five new files is the whole scope. Anything beyond them needs a reason a reader would thank us for.
+
+## Implementation notes
+
+- The D1 audit corrected the README's B-tree and file format sections, the stale performance and trade off claims, an outdated testing list, and an architecture diagram label. It also caught an error in the audit's own first pass: the shell has no `.constants` command, and the README's meta command list was right all along. Every claim in the new documents was checked against the code for the same reason.
+- The getting started tutorial's session and the example program's output are the engine's real output, captured from the build that ships with them, per D6.

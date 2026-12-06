@@ -11,7 +11,7 @@ OBJECTS := $(SOURCES:$(SRC_DIR)/%.c=$(BUILD_DIR)/%.o)
 TARGET := $(BUILD_DIR)/sqlite-c
 TEST_TARGET := $(BUILD_DIR)/test_database
 
-.PHONY: all clean test benchmark compare
+.PHONY: all clean test benchmark compare examples
 
 SQLITE_DIR ?=
 
@@ -53,6 +53,11 @@ $(BUILD_DIR)/compare: bench/compare.c $(BUILD_DIR)/database.o $(BUILD_DIR)/btree
 
 compare: $(BUILD_DIR)/compare
 	./$(BUILD_DIR)/compare
+
+$(BUILD_DIR)/embed: examples/embed.c $(BUILD_DIR)/database.o $(BUILD_DIR)/btree.o $(BUILD_DIR)/pager.o | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) examples/embed.c $(BUILD_DIR)/database.o $(BUILD_DIR)/btree.o $(BUILD_DIR)/pager.o -o $@
+
+examples: $(BUILD_DIR)/embed
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
