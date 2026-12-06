@@ -1,206 +1,164 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500" viewBox="0 0 1500 500" role="img" aria-labelledby="title desc">
 <title id="title">sqlite-c: Small. Simple. Powerful.</title>
-<desc id="desc">A blueprint style banner for sqlite-c, a compact relational database engine in C11, showing a B-tree lookup for id 5 across 4096 byte pages.</desc>
+<desc id="desc">A blueprint style banner for sqlite-c, a compact relational database engine in C11, showing a three level B-tree lookup for id 58 across 4096 byte pages, with the rollback journal that protects commits.</desc>
 <defs>
   <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#170a1e"/><stop offset=".5" stop-color="#0e0514"/><stop offset="1" stop-color="#050208"/>
+    <stop offset="0" stop-color="#030b1a"/><stop offset=".5" stop-color="#020617"/><stop offset="1" stop-color="#01030a"/>
   </linearGradient>
   <radialGradient id="halo" cx=".5" cy=".5" r=".5">
-    <stop offset="0" stop-color="#2dd4bf" stop-opacity=".14"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    <stop offset="0" stop-color="#00e08a" stop-opacity=".13"/><stop offset="1" stop-color="#00e08a" stop-opacity="0"/>
   </radialGradient>
   <linearGradient id="titleBlue" x1="0" y1="0" x2="1" y2="0">
-    <stop offset="0" stop-color="#f7e08b"/><stop offset=".42" stop-color="#d9ab3c"/><stop offset=".54" stop-color="#ffedb5"/><stop offset="1" stop-color="#c99635"/>
+    <stop offset="0" stop-color="#00e08a"/><stop offset=".42" stop-color="#00bd6e"/><stop offset=".54" stop-color="#5cffb1"/><stop offset="1" stop-color="#00a35c"/>
   </linearGradient>
   <linearGradient id="nodeGrad" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#2e1a3d"/><stop offset=".45" stop-color="#20102e"/><stop offset="1" stop-color="#150a1f"/>
+    <stop offset="0" stop-color="#0a1f3d"/><stop offset=".45" stop-color="#071831"/><stop offset="1" stop-color="#040f22"/>
   </linearGradient>
   <linearGradient id="headGrad" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#41255a"/><stop offset="1" stop-color="#2c1742"/>
+    <stop offset="0" stop-color="#123a6e"/><stop offset="1" stop-color="#0b2650"/>
   </linearGradient>
   <linearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#14b8a6"/>
+    <stop offset="0" stop-color="#00e08a"/><stop offset="1" stop-color="#00b368"/>
   </linearGradient>
   <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#221331"/><stop offset="1" stop-color="#120a1b"/>
+    <stop offset="0" stop-color="#0a1c33"/><stop offset="1" stop-color="#050f1f"/>
   </linearGradient>
-  <filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="6"/></filter>
   <filter id="glowAmber" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-  <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
-    <path d="M50 0H0V50" fill="none" stroke="#2a5b8f" stroke-width="1"/>
-  </pattern>
   <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="0">
-    <stop offset="0" stop-color="#d4a437" stop-opacity="0"/><stop offset=".5" stop-color="#d4a437" stop-opacity=".8"/><stop offset="1" stop-color="#d4a437" stop-opacity="0"/>
-  </linearGradient>
-  <linearGradient id="sheenGrad" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#ffffff" stop-opacity=".16"/><stop offset=".55" stop-color="#ffffff" stop-opacity=".02"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    <stop offset="0" stop-color="#00e08a" stop-opacity="0"/><stop offset=".5" stop-color="#00e08a" stop-opacity=".8"/><stop offset="1" stop-color="#00e08a" stop-opacity="0"/>
   </linearGradient>
   <radialGradient id="vig" cx=".5" cy=".46" r=".78">
     <stop offset=".58" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity=".42"/>
   </radialGradient>
-  <radialGradient id="gemGlow" cx=".5" cy=".5" r=".5">
-    <stop offset="0" stop-color="#2dd4bf" stop-opacity=".34"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
-  </radialGradient>
 </defs>
 <rect width="1500" height="500" rx="18" fill="url(#bgGrad)"/>
-<ellipse cx="1080" cy="255" rx="430" ry="215" fill="url(#halo)"/>
-<rect x="1" y="1" width="1498" height="498" rx="17" fill="none" stroke="#3d2a58" stroke-width="2"/>
+<ellipse cx="1090" cy="265" rx="440" ry="220" fill="url(#halo)"/>
+<rect x="1" y="1" width="1498" height="498" rx="17" fill="none" stroke="#1d6fd1" stroke-width="2"/>
 <rect x="46" y="3" width="1408" height="2" fill="url(#rimGrad)" opacity=".65"/>
-<rect x="11" y="11" width="1478" height="478" rx="12" fill="none" stroke="#d4a437" stroke-width="1" opacity=".32"/>
+<rect x="11" y="11" width="1478" height="478" rx="12" fill="none" stroke="#00e08a" stroke-width="1" opacity=".32"/>
 <g transform="translate(76 0)">
-<text x="0" y="128" fill="#e9c46a" font-family="ui-monospace, Consolas, monospace" font-size="16" letter-spacing="4.5">A SQLITE INSPIRED DATABASE ENGINE</text>
-<text x="-4" y="238" fill="#fbf7ee" font-family="Arial, Helvetica, sans-serif" font-size="108" font-weight="800" letter-spacing="-4">sqlite<tspan fill="url(#titleBlue)">-c</tspan></text>
-<text x="0" y="298" fill="#f8f3e6" font-family="Arial, Helvetica, sans-serif" font-size="41" font-weight="700">Small. Simple. <tspan fill="#2dd4bf">Powerful.</tspan></text>
-<text x="0" y="344" fill="#ddd3e6" font-family="Arial, Helvetica, sans-serif" font-size="20.5">A compact relational database engine in C11.</text>
-<text x="0" y="374" fill="#ddd3e6" font-family="Arial, Helvetica, sans-serif" font-size="20.5">Pages, B-tree storage and a SQL parser, small</text>
-<text x="0" y="402" fill="#ddd3e6" font-family="Arial, Helvetica, sans-serif" font-size="20.5">enough to study end to end.</text>
-<g font-family="ui-monospace, Consolas, monospace" font-size="13.5" letter-spacing="2.2" fill="#9a8ab0">
-<text x="0" y="452">C11  ·  B-TREE  ·  PAGER  ·  SQL PARSER  ·  TESTS</text>
+<text x="0" y="122" fill="#00e08a" font-family="ui-monospace, Consolas, monospace" font-size="16" letter-spacing="4.5">A SQLITE INSPIRED DATABASE ENGINE</text>
+<text x="-4" y="232" fill="#fbf7ee" font-family="Arial, Helvetica, sans-serif" font-size="108" font-weight="800" letter-spacing="-4">sqlite<tspan fill="url(#titleBlue)">-c</tspan></text>
+<text x="0" y="292" fill="#f8f3e6" font-family="Arial, Helvetica, sans-serif" font-size="41" font-weight="700">Small. Simple. <tspan fill="#00e08a">Powerful.</tspan></text>
+<text x="0" y="338" fill="#e6eefc" font-family="Arial, Helvetica, sans-serif" font-size="20.5">A compact relational database engine in C11.</text>
+<text x="0" y="368" fill="#e6eefc" font-family="Arial, Helvetica, sans-serif" font-size="20.5">A multi-level B-tree, a hand-written SQL parser, and</text>
+<text x="0" y="396" fill="#e6eefc" font-family="Arial, Helvetica, sans-serif" font-size="20.5">journal-protected transactions, small enough to study.</text>
+<g font-family="ui-monospace, Consolas, monospace" font-size="13.5" letter-spacing="2.2" fill="#8fa8c8">
+<text x="0" y="452">C11  ·  B-TREE  ·  TRANSACTIONS  ·  SQL PARSER  ·  TESTS</text>
 </g></g>
+<g font-family="ui-monospace, Consolas, monospace">
+<rect x="812" y="40" width="612" height="46" rx="9" fill="#04101f" stroke="#00e08a" stroke-width="1.3"/>
+<circle cx="840" cy="63" r="6" fill="#00e08a" filter="url(#glowAmber)"/>
+<text x="862" y="70" fill="#f3eefc" font-size="19">SELECT * FROM users WHERE id = <tspan fill="#00e08a" font-weight="700">58</tspan>;</text>
+<path d="M1118 86 V104" stroke="#00e08a" stroke-width="2.4"/>
+<path d="M1111 99 L1118 108 L1125 99" fill="none" stroke="#00e08a" stroke-width="2.4"/>
 <g>
-<rect x="845" y="46" width="540" height="46" rx="9" fill="#150a20" stroke="#2dd4bf" stroke-width="1.3" opacity="0.98"/>
-<rect x="845" y="46" width="540" height="46" rx="9" fill="url(#sheenGrad)"/>
-<circle cx="872" cy="69" r="5" fill="#2dd4bf" filter="url(#glowAmber)"/>
-<text x="890" y="76" font-family="ui-monospace, Consolas, monospace" font-size="16.5" fill="#f6f1e7">SELECT * FROM users WHERE id = <tspan fill="#2dd4bf" font-weight="700">5</tspan>;</text>
+<rect x="716" y="118" width="150" height="74" rx="9" fill="url(#cardGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<text x="732" y="142" fill="#00e08a" font-size="12.5" letter-spacing="1.6">PAGE 0</text>
+<text x="732" y="162" fill="#aecbeb" font-size="12">metadata · root 1</text>
+<text x="732" y="179" fill="#aecbeb" font-size="12">freelist · 4096 B</text>
 </g>
-<path d="M1115 92 V118" stroke="#2dd4bf" stroke-width="2.4" fill="none"/>
-<path d="M1115 118 l-6 -9 h12 Z" fill="#2dd4bf"/>
 <g>
-<rect x="717" y="123" width="176" height="102" rx="10" fill="#000" opacity="0.4" filter="url(#soft)"/>
-<rect x="712" y="118" width="176" height="102" rx="10" fill="url(#cardGrad)" stroke="#513a75" stroke-width="1.4"/>
-<text x="728" y="143" font-family="ui-monospace, Consolas, monospace" font-size="12.5" letter-spacing="1.5" fill="#f2d492">PAGE 0</text>
-<text x="728" y="166" font-family="ui-monospace, Consolas, monospace" font-size="12.5" fill="#c9b8a6">file header</text>
-<text x="728" y="186" font-family="ui-monospace, Consolas, monospace" font-size="12.5" fill="#c9b8a6">page size 4096</text>
-<text x="728" y="206" font-family="ui-monospace, Consolas, monospace" font-size="12.5" fill="#c9b8a6">root page 1</text>
-<path d="M888 168 H918" stroke="#5d4390" stroke-width="1.6" stroke-dasharray="4 4"/>
+<rect x="902" y="108" width="330" height="84" rx="9" fill="url(#nodeGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<rect x="902" y="108" width="330" height="26" rx="9" fill="url(#headGrad)"/>
+<text x="918" y="126" fill="#00e08a" font-size="12.5" letter-spacing="1.6">PAGE 1 · ROOT</text>
+<text x="1160" y="126" fill="#8fa8c8" font-size="11" letter-spacing="1.4">INTERNAL</text>
+<rect x="918" y="144" width="88" height="34" rx="6" fill="#0a1a30" stroke="#1d4e79"/>
+<text x="954" y="167" fill="#f3eefc" font-size="16" text-anchor="middle">40</text>
+<rect x="1022" y="144" width="88" height="34" rx="6" fill="url(#amberGrad)"/>
+<text x="1066" y="167" fill="#02120a" font-size="16" font-weight="700" text-anchor="middle">90</text>
+<rect x="1126" y="144" width="88" height="34" rx="6" fill="#0a1a30" stroke="#1d4e79" stroke-dasharray="4 3"/>
+<text x="1170" y="167" fill="#8fa8c8" font-size="13" text-anchor="middle">next</text>
 </g>
-<rect x="927" y="125" width="330" height="104" rx="10" fill="#000000" opacity="0.58" filter="url(#soft)"/>
-<rect x="922" y="118" width="330" height="104" rx="10" fill="url(#nodeGrad)" stroke="#5d4390" stroke-width="1.6"/>
-<path d="M932 118 H1242 Q1252 118 1252 128 V148 H922 V128 Q922 118 932 118 Z" fill="url(#headGrad)"/>
-<text x="938" y="138" font-family="ui-monospace, Consolas, monospace" font-size="12.5" letter-spacing="1.5" fill="#f2d492">PAGE 1 · ROOT</text>
-<text x="1236" y="138" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#9785ba">INTERNAL</text>
-<rect x="938.0" y="164" width="144.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="1010.0" y="189" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">2</text>
-<rect x="1092.0" y="164" width="144.0" height="38" rx="6" fill="url(#amberGrad)" stroke="#513a75" stroke-width="0"/>
-<polygon points="1095,167 1233,167 1164,184" fill="#ffffff" opacity=".20"/>
-<polygon points="1095,167 1164,184 1095,199" fill="#ffffff" opacity=".07"/>
-<polygon points="1233,167 1164,184 1233,199" fill="#04241f" opacity=".12"/>
-<text x="1164.0" y="189" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#04241f">5</text>
-<g stroke="#5d4390" stroke-width="1.8" fill="none">
-<path d="M985 222 C 940 262, 880 282, 824 318"/>
-<path d="M1075 222 C 1068 262, 1060 282, 1054 318"/>
+<g>
+<rect x="1270" y="118" width="168" height="74" rx="9" fill="#041a2e" stroke="#00e08a" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1286" y="142" fill="#00e08a" font-size="12.5" letter-spacing="1.6">JOURNAL</text>
+<text x="1286" y="162" fill="#9fc6e8" font-size="12">before images</text>
+<text x="1286" y="179" fill="#9fc6e8" font-size="12">delete = commit</text>
 </g>
-<path d="M1185 222 C 1220 262, 1252 282, 1280 318" stroke="#2dd4bf" stroke-width="2.6" fill="none" filter="url(#glowAmber)"/>
-<ellipse cx="1282" cy="438" rx="185" ry="34" fill="url(#gemGlow)"/>
-<rect x="729" y="329" width="196" height="100" rx="10" fill="#000000" opacity="0.58" filter="url(#soft)"/>
-<rect x="724" y="322" width="196" height="100" rx="10" fill="url(#nodeGrad)" stroke="#5d4390" stroke-width="1.6"/>
-<path d="M734 322 H910 Q920 322 920 332 V352 H724 V332 Q724 322 734 322 Z" fill="url(#headGrad)"/>
-<text x="740" y="342" font-family="ui-monospace, Consolas, monospace" font-size="12.5" letter-spacing="1.5" fill="#f2d492">PAGE 2 · LEAF</text>
-<text x="904" y="342" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#9785ba"></text>
-<rect x="740.0" y="368" width="77.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="778.5" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">1</text>
-<rect x="827.0" y="368" width="77.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="865.5" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">2</text>
-<rect x="959" y="329" width="196" height="100" rx="10" fill="#000000" opacity="0.58" filter="url(#soft)"/>
-<rect x="954" y="322" width="196" height="100" rx="10" fill="url(#nodeGrad)" stroke="#5d4390" stroke-width="1.6"/>
-<path d="M964 322 H1140 Q1150 322 1150 332 V352 H954 V332 Q954 322 964 322 Z" fill="url(#headGrad)"/>
-<text x="970" y="342" font-family="ui-monospace, Consolas, monospace" font-size="12.5" letter-spacing="1.5" fill="#f2d492">PAGE 3 · LEAF</text>
-<text x="1134" y="342" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#9785ba"></text>
-<rect x="970.0" y="368" width="77.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="1008.5" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">3</text>
-<rect x="1057.0" y="368" width="77.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="1095.5" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">4</text>
-<rect x="1189" y="329" width="196" height="100" rx="10" fill="#000000" opacity="0.58" filter="url(#soft)"/>
-<rect x="1184" y="322" width="196" height="100" rx="10" fill="url(#nodeGrad)" stroke="#5d4390" stroke-width="1.6"/>
-<path d="M1194 322 H1370 Q1380 322 1380 332 V352 H1184 V332 Q1184 322 1194 322 Z" fill="url(#headGrad)"/>
-<text x="1200" y="342" font-family="ui-monospace, Consolas, monospace" font-size="12.5" letter-spacing="1.5" fill="#f2d492">PAGE 4 · LEAF</text>
-<text x="1364" y="342" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#9785ba"></text>
-<rect x="1200.0" y="368" width="48.0" height="38" rx="6" fill="url(#amberGrad)" stroke="#513a75" stroke-width="0"/>
-<polygon points="1203,371 1245,371 1224,385" fill="#ffffff" opacity=".20"/>
-<polygon points="1203,371 1224,385 1203,395" fill="#ffffff" opacity=".07"/>
-<polygon points="1245,371 1224,385 1245,395" fill="#04241f" opacity=".12"/>
-<text x="1224.0" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#04241f">5</text>
-<rect x="1258.0" y="368" width="48.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="1282.0" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">6</text>
-<rect x="1316.0" y="368" width="48.0" height="38" rx="6" fill="#1d1029" stroke="#513a75" stroke-width="1"/>
-<text x="1340.0" y="393" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="17" font-weight="700" fill="#f3ead8">7</text>
-<g stroke="#5d4390" stroke-width="1.6">
-<path d="M920 372 H946"/><path d="M946 372 l-8 -4 v8 Z" fill="#5d4390"/>
-<path d="M1150 372 H1176"/><path d="M1176 372 l-8 -4 v8 Z" fill="#5d4390"/>
+<path d="M866 155 H902" stroke="#1d4e79" stroke-width="1.4" stroke-dasharray="4 4"/>
+<path d="M1232 155 H1270" stroke="#00e08a" stroke-width="1.2" stroke-dasharray="4 4" opacity=".7"/>
+<path d="M962 192 C940 218 920 224 896 240" fill="none" stroke="#2f6fb2" stroke-width="1.6"/>
+<path d="M1066 192 C1090 218 1120 224 1150 240" fill="none" stroke="#00e08a" stroke-width="2.2"/>
+<path d="M1170 192 C1230 218 1300 224 1352 240" fill="none" stroke="#2f6fb2" stroke-width="1.6" opacity=".55"/>
+<g opacity=".62">
+<rect x="786" y="240" width="220" height="66" rx="9" fill="url(#nodeGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<rect x="786" y="240" width="220" height="24" rx="9" fill="url(#headGrad)"/>
+<text x="800" y="256" fill="#00e08a" font-size="11.5" letter-spacing="1.4">PAGE 2 · INTERNAL</text>
+<rect x="800" y="270" width="56" height="26" rx="5" fill="#0a1a30" stroke="#1d4e79"/>
+<text x="828" y="288" fill="#f3eefc" font-size="13.5" text-anchor="middle">12</text>
+<rect x="868" y="270" width="56" height="26" rx="5" fill="#0a1a30" stroke="#1d4e79"/>
+<text x="896" y="288" fill="#f3eefc" font-size="13.5" text-anchor="middle">27</text>
+<rect x="936" y="270" width="56" height="26" rx="5" fill="#0a1a30" stroke="#1d4e79" stroke-dasharray="4 3"/>
+<text x="964" y="288" fill="#8fa8c8" font-size="11.5" text-anchor="middle">next</text>
 </g>
-<text x="724" y="452" font-family="ui-monospace, Consolas, monospace" font-size="12" letter-spacing="2" fill="#9785ba">4096-BYTE PAGES · KEYS STAY ORDERED · LEAF SPLITS ON INSERT</text>
-<text x="1424" y="86" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="12" letter-spacing="2.5" fill="#5f87ad"></text>
-<g fill="#d4a437" opacity=".8">
-<circle cx="932" cy="128" r="2"/>
-<circle cx="1242" cy="128" r="2"/>
-<circle cx="932" cy="212" r="2"/>
-<circle cx="1242" cy="212" r="2"/>
-<circle cx="734" cy="332" r="2"/>
-<circle cx="910" cy="332" r="2"/>
-<circle cx="734" cy="412" r="2"/>
-<circle cx="910" cy="412" r="2"/>
-<circle cx="964" cy="332" r="2"/>
-<circle cx="1140" cy="332" r="2"/>
-<circle cx="964" cy="412" r="2"/>
-<circle cx="1140" cy="412" r="2"/>
-<circle cx="1194" cy="332" r="2"/>
-<circle cx="1370" cy="332" r="2"/>
-<circle cx="1194" cy="412" r="2"/>
-<circle cx="1370" cy="412" r="2"/>
+<g>
+<rect x="1046" y="240" width="220" height="66" rx="9" fill="url(#nodeGrad)" stroke="#00e08a" stroke-width="1.4"/>
+<rect x="1046" y="240" width="220" height="24" rx="9" fill="url(#headGrad)"/>
+<text x="1060" y="256" fill="#00e08a" font-size="11.5" letter-spacing="1.4">PAGE 5 · INTERNAL</text>
+<rect x="1060" y="270" width="56" height="26" rx="5" fill="#0a1a30" stroke="#1d4e79"/>
+<text x="1088" y="288" fill="#f3eefc" font-size="13.5" text-anchor="middle">47</text>
+<rect x="1128" y="270" width="56" height="26" rx="5" fill="#0a1a30" stroke="#1d4e79"/>
+<text x="1156" y="288" fill="#f3eefc" font-size="13.5" text-anchor="middle">54</text>
+<rect x="1196" y="270" width="56" height="26" rx="5" fill="#0a1a30" stroke="#00e08a" stroke-width="1.6" stroke-dasharray="4 3"/>
+<text x="1224" y="288" fill="#00e08a" font-size="11.5" text-anchor="middle">next</text>
 </g>
-
-<g id="lookup-anim">
-  <!-- chip ignite: border flare -->
-  <rect x="845" y="46" width="540" height="46" rx="9" fill="none" stroke="#5eead4" stroke-width="2" opacity="0">
-    <animate attributeName="opacity" values="0;0.85;0.85;0;0" keyTimes="0;0.03;0.16;0.22;1" dur="12s" repeatCount="indefinite"/>
-  </rect>
-  <!-- chip dot pulse ring -->
-  <g transform="translate(872 69)">
-    <circle r="9" fill="none" stroke="#5eead4" stroke-width="2" opacity="0">
-      <animateTransform attributeName="transform" type="scale" additive="sum" values="0.4;0.4;1.2;1.9;1.9" keyTimes="0;0.01;0.05;0.09;1" dur="12s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;0.8;0.8;0;0" keyTimes="0;0.02;0.05;0.09;1" dur="12s" repeatCount="indefinite"/>
-    </circle>
-  </g>
-  <!-- light drop: chip to root -->
-  <g transform="translate(872 69)">
-    <circle r="4.5" fill="#5eead4" filter="url(#glowAmber)" opacity="0">
-      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;0 0;243 35;243 35" keyTimes="0;0.06;0.13;1" dur="12s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.05;0.07;0.12;0.14;1" dur="12s" repeatCount="indefinite"/>
-    </circle>
-  </g>
-  <!-- root scan: key 2 checked and passed -->
-  <rect x="938" y="164" width="144" height="38" rx="6" fill="#2dd4bf" opacity="0">
-    <animate attributeName="opacity" values="0;0;0.28;0;0" keyTimes="0;0.15;0.18;0.23;1" dur="12s" repeatCount="indefinite"/>
-  </rect>
-  <!-- root gem flare -->
-  <rect x="1092" y="164" width="144" height="38" rx="6" fill="#ffffff" opacity="0">
-    <animate attributeName="opacity" values="0;0;0.5;0;0" keyTimes="0;0.21;0.24;0.30;1" dur="12s" repeatCount="indefinite"/>
-  </rect>
-  <g transform="translate(1164 183)">
-    <circle r="12" fill="none" stroke="#5eead4" stroke-width="2" opacity="0">
-      <animateTransform attributeName="transform" type="scale" additive="sum" values="0.5;0.5;1.1;1.7;1.7" keyTimes="0;0.21;0.26;0.33;1" dur="12s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;0;0.85;0;0" keyTimes="0;0.21;0.25;0.33;1" dur="12s" repeatCount="indefinite"/>
-    </circle>
-  </g>
-  <!-- descent: root gem to leaf gem along the teal connector -->
-  <g transform="translate(1164 183)">
-    <circle r="4.5" fill="#5eead4" filter="url(#glowAmber)" opacity="0">
-      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;0 0;21 47;80 95;116 132;60 204;60 204" keyTimes="0;0.27;0.295;0.315;0.33;0.355;1" dur="12s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.265;0.28;0.345;0.36;1" dur="12s" repeatCount="indefinite"/>
-    </circle>
-  </g>
-  <!-- leaf gem flare + ring + glow swell -->
-  <ellipse cx="1282" cy="438" rx="215" ry="46" fill="url(#gemGlow)" opacity="0">
-    <animate attributeName="opacity" values="0;0;0.95;0.95;0;0" keyTimes="0;0.36;0.46;0.78;0.92;1" dur="12s" repeatCount="indefinite"/>
-  </ellipse>
-  <rect x="1200" y="368" width="48" height="38" rx="6" fill="#ffffff" opacity="0">
-    <animate attributeName="opacity" values="0;0;0.55;0;0" keyTimes="0;0.36;0.39;0.47;1" dur="12s" repeatCount="indefinite"/>
-  </rect>
-  <g transform="translate(1224 387)">
-    <circle r="10" fill="none" stroke="#5eead4" stroke-width="2" opacity="0">
-      <animateTransform attributeName="transform" type="scale" additive="sum" values="0.5;0.5;1.2;2.1;2.1" keyTimes="0;0.36;0.42;0.50;1" dur="12s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;0;0.9;0;0" keyTimes="0;0.36;0.40;0.50;1" dur="12s" repeatCount="indefinite"/>
-    </circle>
-  </g>
+<g opacity=".45">
+<rect x="1306" y="240" width="150" height="66" rx="9" fill="url(#nodeGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<rect x="1306" y="240" width="150" height="24" rx="9" fill="url(#headGrad)"/>
+<text x="1320" y="256" fill="#00e08a" font-size="11.5" letter-spacing="1.4">PAGE 9 ···</text>
+<text x="1320" y="288" fill="#8fa8c8" font-size="12">keys &gt; 90</text>
+</g>
+<path d="M896 306 C880 330 850 338 830 352" fill="none" stroke="#2f6fb2" stroke-width="1.4" opacity=".6"/>
+<path d="M1088 306 C1080 330 1062 338 1048 352" fill="none" stroke="#2f6fb2" stroke-width="1.4"/>
+<path d="M1156 306 C1160 330 1176 338 1192 352" fill="none" stroke="#2f6fb2" stroke-width="1.4"/>
+<path d="M1224 306 C1260 330 1330 338 1372 352" fill="none" stroke="#00e08a" stroke-width="2.2"/>
+<g opacity=".62">
+<rect x="742" y="352" width="176" height="64" rx="9" fill="url(#nodeGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<rect x="742" y="352" width="176" height="23" rx="9" fill="url(#headGrad)"/>
+<text x="755" y="367" fill="#00e08a" font-size="11" letter-spacing="1.3">PAGE 3 · LEAF</text>
+<text x="770" y="402" fill="#f3eefc" font-size="14">3</text>
+<text x="822" y="402" fill="#f3eefc" font-size="14">8</text>
+<text x="872" y="402" fill="#f3eefc" font-size="14">12</text>
+</g>
+<g>
+<rect x="950" y="352" width="160" height="64" rx="9" fill="url(#nodeGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<rect x="950" y="352" width="160" height="23" rx="9" fill="url(#headGrad)"/>
+<text x="963" y="367" fill="#00e08a" font-size="11" letter-spacing="1.3">PAGE 6 · LEAF</text>
+<text x="978" y="402" fill="#f3eefc" font-size="14">41</text>
+<text x="1024" y="402" fill="#f3eefc" font-size="14">44</text>
+<text x="1070" y="402" fill="#f3eefc" font-size="14">47</text>
+</g>
+<g>
+<rect x="1130" y="352" width="160" height="64" rx="9" fill="url(#nodeGrad)" stroke="#1d4e79" stroke-width="1.2"/>
+<rect x="1130" y="352" width="160" height="23" rx="9" fill="url(#headGrad)"/>
+<text x="1143" y="367" fill="#00e08a" font-size="11" letter-spacing="1.3">PAGE 7 · LEAF</text>
+<text x="1158" y="402" fill="#f3eefc" font-size="14">49</text>
+<text x="1204" y="402" fill="#f3eefc" font-size="14">52</text>
+<text x="1250" y="402" fill="#f3eefc" font-size="14">54</text>
+</g>
+<g>
+<rect x="1310" y="352" width="140" height="64" rx="9" fill="url(#nodeGrad)" stroke="#00e08a" stroke-width="1.4"/>
+<rect x="1310" y="352" width="140" height="23" rx="9" fill="url(#headGrad)"/>
+<text x="1323" y="367" fill="#00e08a" font-size="11" letter-spacing="1.3">PAGE 8 · LEAF</text>
+<text x="1332" y="402" fill="#f3eefc" font-size="14">55</text>
+<rect x="1366" y="384" width="34" height="26" rx="5" fill="url(#amberGrad)"/>
+<text x="1383" y="402" fill="#02120a" font-size="14" font-weight="700" text-anchor="middle">58</text>
+<text x="1418" y="402" fill="#f3eefc" font-size="14">61</text>
+</g>
+<path d="M918 384 H942" stroke="#2f6fb2" stroke-width="1.6"/>
+<path d="M936 378 L944 384 L936 390" fill="none" stroke="#2f6fb2" stroke-width="1.6"/>
+<path d="M1110 384 H1122" stroke="#2f6fb2" stroke-width="1.6"/>
+<path d="M1116 378 L1124 384 L1116 390" fill="none" stroke="#2f6fb2" stroke-width="1.6"/>
+<path d="M1290 384 H1302" stroke="#2f6fb2" stroke-width="1.6"/>
+<path d="M1296 378 L1304 384 L1296 390" fill="none" stroke="#2f6fb2" stroke-width="1.6"/>
+<g transform="translate(1118 92)">
+<circle r="5.5" fill="#00e08a" filter="url(#glowAmber)"/>
+<animateTransform attributeName="transform" type="translate" additive="replace"
+  values="0 0; 0 0; -52 69; 106 191; 265 303; 265 303"
+  keyTimes="0; .18; .45; .72; .88; 1" dur="5s" repeatCount="indefinite"/>
+</g>
+<text x="716" y="466" fill="#8fa8c8" font-size="13" letter-spacing="2.2">129,480 ROWS MEASURED  ·  10,000 PAGES  ·  BENCHMARKED VS SQLITE 3.45.1</text>
 </g>
 <rect width="1500" height="500" rx="18" fill="url(#vig)"/>
 </svg>
