@@ -13,8 +13,7 @@ typedef enum {
 
 typedef enum {
     PARSER_OK = 0,
-    PARSER_SYNTAX_ERROR,
-    PARSER_INVALID_ID
+    PARSER_SYNTAX_ERROR
 } ParserResult;
 
 typedef struct {

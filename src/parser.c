@@ -173,8 +173,6 @@ const char *parser_result_string(ParserResult result)
         return "ok";
     case PARSER_SYNTAX_ERROR:
         return "syntax error";
-    case PARSER_INVALID_ID:
-        return "invalid id";
     default:
         return "unknown parser error";
     }
