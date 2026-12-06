@@ -1187,6 +1187,135 @@ static void test_internal_floor_after_mass_delete(void)
     remove(filename);
 }
 
+#define MODEL_ID_SPACE 300
+
+static uint64_t model_rng_state = 20261207ULL;
+
+static uint32_t model_rand(void)
+{
+    model_rng_state = model_rng_state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (uint32_t)(model_rng_state >> 33U);
+}
+
+static void assert_scan_matches_model(Table *table, const int *present,
+                                      char usernames[][SQLITE_USERNAME_MAX + 1U],
+                                      char emails[][SQLITE_EMAIL_MAX + 1U],
+                                      int expected_count)
+{
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+
+    int seen = 0;
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        while (expected_count > 0 && seen <= MODEL_ID_SPACE && !present[seen]) {
+            ++seen;
+        }
+        assert(seen <= MODEL_ID_SPACE);
+        assert(row.id == seen);
+        assert(strcmp(row.username, usernames[seen]) == 0);
+        assert(strcmp(row.email, emails[seen]) == 0);
+        ++seen;
+    }
+
+    table_scan_close(cursor);
+}
+
+static void test_mixed_workload_matches_model(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+
+    static int present[MODEL_ID_SPACE + 1];
+    static char usernames[MODEL_ID_SPACE + 1][SQLITE_USERNAME_MAX + 1U];
+    static char emails[MODEL_ID_SPACE + 1][SQLITE_EMAIL_MAX + 1U];
+    memset(present, 0, sizeof(present));
+    int model_count = 0;
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    for (int op = 0; op < 6000; ++op) {
+        uint32_t roll = model_rand() % 100U;
+        int id = (int)(model_rand() % MODEL_ID_SPACE) + 1;
+
+        if (roll < 35U) {
+            Row row = {0};
+            row.id = id;
+            snprintf(row.username, sizeof(row.username), "user%d", id);
+            snprintf(row.email, sizeof(row.email), "user%d@example.com", id);
+            SqliteResult insert_result = table_insert(table, &row);
+            if (present[id]) {
+                assert(insert_result == SQLITE_DUPLICATE_ID);
+            } else {
+                assert(insert_result == SQLITE_OK);
+                present[id] = 1;
+                ++model_count;
+                snprintf(usernames[id], sizeof(usernames[id]), "user%d", id);
+                snprintf(emails[id], sizeof(emails[id]), "user%d@example.com", id);
+            }
+        } else if (roll < 60U) {
+            SqliteResult delete_result = table_delete(table, id);
+            if (present[id]) {
+                assert(delete_result == SQLITE_OK);
+                present[id] = 0;
+                --model_count;
+            } else {
+                assert(delete_result == SQLITE_ROW_NOT_FOUND);
+            }
+        } else if (roll < 80U) {
+            Row change = {0};
+            change.id = id;
+            int set_username = (op % 2) == 0;
+            if (set_username) {
+                snprintf(change.username, sizeof(change.username), "upd%d", op);
+            } else {
+                snprintf(change.email, sizeof(change.email), "upd%d@example.com", op);
+            }
+            SqliteResult update_result =
+                table_update(table, &change, set_username, set_username ? 0 : 1);
+            if (present[id]) {
+                assert(update_result == SQLITE_OK);
+                if (set_username) {
+                    snprintf(usernames[id], sizeof(usernames[id]), "upd%d", op);
+                } else {
+                    snprintf(emails[id], sizeof(emails[id]), "upd%d@example.com", op);
+                }
+            } else {
+                assert(update_result == SQLITE_ROW_NOT_FOUND);
+            }
+        } else {
+            Row found;
+            SqliteResult find_result = table_find(table, id, &found);
+            if (present[id]) {
+                assert(find_result == SQLITE_OK);
+                assert(strcmp(found.username, usernames[id]) == 0);
+                assert(strcmp(found.email, emails[id]) == 0);
+            } else {
+                assert(find_result == SQLITE_ROW_NOT_FOUND);
+            }
+        }
+
+        assert(table_size(table) == (size_t)model_count);
+
+        if ((op + 1) % 1000 == 0) {
+            assert_scan_matches_model(table, present, usernames, emails, model_count);
+        }
+
+        if ((op + 1) % 2000 == 0) {
+            assert(table_close(table) == SQLITE_OK);
+            table = table_open(filename, &result);
+            assert(table != NULL);
+            assert(table_size(table) == (size_t)model_count);
+        }
+    }
+
+    assert_scan_matches_model(table, present, usernames, emails, model_count);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -1226,4 +1355,5 @@ int main(void)
     test_delete_everything_from_deep_tree();
     test_freelist_reuse_bounds_file_size();
     test_internal_floor_after_mass_delete();
+    test_mixed_workload_matches_model();
 }
