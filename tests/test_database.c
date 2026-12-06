@@ -405,39 +405,34 @@ static void test_leaf_keys_out_of_order_are_rejected(void)
     remove(filename);
 }
 
-static void test_capacity_limit_is_exact(void)
+static void test_root_split_grows_beyond_two_levels(void)
 {
-    const char *filename = "build/test_capacity.db";
+    const char *filename = "build/test_root_split.db";
     remove(filename);
 
     SqliteResult result;
     Table *table = table_open(filename, &result);
     assert(table != NULL);
 
-    const int max_rows = 511 * 13;
-    for (int id = 1; id <= max_rows; ++id) {
+    const int total_rows = 7000;
+    for (int id = 1; id <= total_rows; ++id) {
         Row row = make_row(id);
         assert(table_insert(table, &row) == SQLITE_OK);
     }
-    assert(table_size(table) == (size_t)max_rows);
-
-    Row overflow = make_row(max_rows + 1);
-    assert(table_insert(table, &overflow) == SQLITE_TABLE_FULL);
-    assert(table_size(table) == (size_t)max_rows);
+    assert(table_size(table) == (size_t)total_rows);
+    assert_ids_in_order(table, total_rows);
 
     assert(table_close(table) == SQLITE_OK);
 
     table = table_open(filename, &result);
     assert(table != NULL);
-    assert(table_size(table) == (size_t)max_rows);
-    assert_ids_in_order(table, max_rows);
+    assert(table_size(table) == (size_t)total_rows);
+    assert_ids_in_order(table, total_rows);
 
     Row found = {0};
     assert(table_find(table, 1, &found) == SQLITE_OK);
-    assert(table_find(table, max_rows, &found) == SQLITE_OK);
-    assert(found.id == max_rows);
-
-    assert_ids_in_order(table, max_rows);
+    assert(table_find(table, total_rows / 2, &found) == SQLITE_OK);
+    assert(table_find(table, total_rows, &found) == SQLITE_OK);
 
     assert(table_close(table) == SQLITE_OK);
     remove(filename);
@@ -571,7 +566,7 @@ int main(void)
     test_btree_mixed_insertion_order();
     test_lookup();
     test_validation();
-    test_capacity_limit_is_exact();
+    test_root_split_grows_beyond_two_levels();
     test_trailing_zero_page_is_rejected();
     test_descending_insert_at_scale();
     test_corrupt_node_count_is_rejected();
