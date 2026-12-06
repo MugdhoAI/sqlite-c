@@ -1577,6 +1577,184 @@ static void test_close_with_open_transaction_rolls_back(void)
     remove(filename);
 }
 
+static uint32_t fnv1a_of(uint32_t hash, const unsigned char *data, size_t length)
+{
+    for (size_t i = 0; i < length; ++i) {
+        hash ^= (uint32_t)data[i];
+        hash *= 16777619U;
+    }
+
+    return hash;
+}
+
+static uint32_t fnv1a_of_u32(uint32_t hash, uint32_t value)
+{
+    unsigned char bytes[4] = {(unsigned char)(value & 0xffU),
+                              (unsigned char)((value >> 8U) & 0xffU),
+                              (unsigned char)((value >> 16U) & 0xffU),
+                              (unsigned char)((value >> 24U) & 0xffU)};
+    return fnv1a_of(hash, bytes, sizeof(bytes));
+}
+
+static void put_u32(unsigned char *destination, uint32_t value)
+{
+    destination[0] = (unsigned char)(value & 0xffU);
+    destination[1] = (unsigned char)((value >> 8U) & 0xffU);
+    destination[2] = (unsigned char)((value >> 16U) & 0xffU);
+    destination[3] = (unsigned char)((value >> 24U) & 0xffU);
+}
+
+static void forge_journal(const char *journal_path, uint32_t original_pages,
+                          uint32_t entry_count, uint32_t entry_page,
+                          const unsigned char *image, int corrupt_checksum)
+{
+    uint32_t hash = 2166136261U;
+    hash = fnv1a_of_u32(hash, original_pages);
+    hash = fnv1a_of_u32(hash, entry_count);
+    if (entry_count > 0U) {
+        hash = fnv1a_of_u32(hash, entry_page);
+        hash = fnv1a_of(hash, image, PAGE_SIZE);
+    }
+    if (corrupt_checksum) {
+        hash ^= 1U;
+    }
+
+    unsigned char header[32] = {0};
+    put_u32(header, 0x4A4E4C31U);
+    put_u32(header + 4U, 1U);
+    put_u32(header + 8U, original_pages);
+    put_u32(header + 12U, entry_count);
+    put_u32(header + 16U, hash);
+
+    FILE *file = fopen(journal_path, "wb");
+    assert(file != NULL);
+    assert(fwrite(header, 1, sizeof(header), file) == sizeof(header));
+    if (entry_count > 0U) {
+        unsigned char number_bytes[4];
+        put_u32(number_bytes, entry_page);
+        assert(fwrite(number_bytes, 1, sizeof(number_bytes), file) ==
+               sizeof(number_bytes));
+        assert(fwrite(image, 1, PAGE_SIZE, file) == PAGE_SIZE);
+    }
+    assert(fclose(file) == 0);
+}
+
+static void read_page_image(const char *filename, uint32_t page_number,
+                            unsigned char *out)
+{
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+    assert(fseek(file, (long)(page_number * PAGE_SIZE), SEEK_SET) == 0);
+    assert(fread(out, 1, PAGE_SIZE, file) == PAGE_SIZE);
+    fclose(file);
+}
+
+static void fill_page_image(const char *filename, uint32_t page_number,
+                            unsigned char fill)
+{
+    unsigned char image[PAGE_SIZE];
+    memset(image, fill, sizeof(image));
+    FILE *file = fopen(filename, "r+b");
+    assert(file != NULL);
+    assert(fseek(file, (long)(page_number * PAGE_SIZE), SEEK_SET) == 0);
+    assert(fwrite(image, 1, PAGE_SIZE, file) == PAGE_SIZE);
+    assert(fclose(file) == 0);
+}
+
+static void test_recovery_restores_torn_page_from_journal(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_begin(table) == SQLITE_OK);
+    for (int id = 1; id <= 30; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    unsigned char saved[PAGE_SIZE];
+    read_page_image(filename, 2U, saved);
+    uint32_t original_pages = (uint32_t)(file_size_of(filename) / PAGE_SIZE);
+    fill_page_image(filename, 2U, 0xABU);
+    forge_journal(journal, original_pages, 1U, 2U, saved, 0);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(result == SQLITE_OK);
+    assert(table_size(table) == 30U);
+    assert_ids_in_order(table, 30);
+    Row found;
+    assert(table_find(table, 15, &found) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
+static void test_unfinished_journal_is_discarded(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+    for (int id = 1; id <= 5; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_close(table) == SQLITE_OK);
+
+    uint32_t original_pages = (uint32_t)(file_size_of(filename) / PAGE_SIZE);
+    forge_journal(journal, original_pages, 0U, 0U, NULL, 0);
+    assert(file_exists(journal));
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 5U);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
+static void test_journal_with_bad_checksum_is_discarded(void)
+{
+    const char *filename = "build/test_database.db";
+    const char *journal = "build/test_database.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+    for (int id = 1; id <= 5; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_close(table) == SQLITE_OK);
+
+    unsigned char saved[PAGE_SIZE];
+    read_page_image(filename, 1U, saved);
+    uint32_t original_pages = (uint32_t)(file_size_of(filename) / PAGE_SIZE);
+    forge_journal(journal, original_pages, 1U, 1U, saved, 1);
+
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 5U);
+    assert_ids_in_order(table, 5);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
 int main(void)
 {
     test_insert_and_read();
@@ -1623,4 +1801,7 @@ int main(void)
     test_transaction_rollback_after_growth();
     test_transaction_rollback_restores_freelist();
     test_close_with_open_transaction_rolls_back();
+    test_recovery_restores_torn_page_from_journal();
+    test_unfinished_journal_is_discarded();
+    test_journal_with_bad_checksum_is_discarded();
 }
