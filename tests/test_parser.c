@@ -221,8 +221,6 @@ static void test_characterization_rejections_hold(void)
                            &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("INSERT INTO users VALUES (1, 'alice', 'a@b.com', 'extra');",
                            &statement) == PARSER_SYNTAX_ERROR);
-    assert(parse_statement("DELETE FROM users WHERE id = 1;",
-                           &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("SELECT * FROM users WHERE username = 'alice';",
                            &statement) == PARSER_SYNTAX_ERROR);
 }
@@ -298,6 +296,30 @@ static void test_update_rejections(void)
                            &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_delete_grammar(void)
+{
+    Statement statement;
+    assert(parse_statement("DELETE FROM users WHERE id = 7;", &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_DELETE);
+    assert(statement.where_id == 7);
+
+    assert(parse_statement("delete from users where id = 3", &statement) == PARSER_OK);
+    assert(statement.where_id == 3);
+}
+
+static void test_delete_rejections(void)
+{
+    Statement statement;
+    assert(parse_statement("DELETE FROM users;", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("DELETE FROM users WHERE username = 'a';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("DELETE users WHERE id = 1;", &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("DELETE FROM users WHERE id = 0;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("DELETE FROM users WHERE id = 'a';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+}
+
 int main(void)
 {
     test_insert();
@@ -323,5 +345,7 @@ int main(void)
     test_new_parser_string_escapes();
     test_update_grammar();
     test_update_rejections();
+    test_delete_grammar();
+    test_delete_rejections();
     return 0;
 }

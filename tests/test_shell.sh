@@ -30,3 +30,15 @@ printf '%s\n' "$output" | grep -q "1 | alice2 | alice@example.com"
 printf '%s\n' "$output" | grep -q "error: row not found"
 
 rm -f "$database"
+
+rm -f "$database"
+output=$(printf "INSERT INTO users VALUES (1, 'alice', 'alice@example.com');\nINSERT INTO users VALUES (2, 'bob', 'bob@example.com');\nDELETE FROM users WHERE id = 1;\nSELECT * FROM users;\nDELETE FROM users WHERE id = 99;\nDELETE FROM users;\n.exit\n" | ./build/sqlite-c)
+printf '%s\n' "$output" | grep -q "2 | bob | bob@example.com"
+if printf '%s\n' "$output" | grep -q "1 | alice"; then
+    echo "deleted row still visible" >&2
+    exit 1
+fi
+printf '%s\n' "$output" | grep -q "error: row not found"
+printf '%s\n' "$output" | grep -q "syntax error"
+
+rm -f "$database"

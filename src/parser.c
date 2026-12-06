@@ -413,6 +413,27 @@ static int parse_update(Lexer *lexer, Statement *statement)
     return 1;
 }
 
+static int parse_delete(Lexer *lexer, Statement *statement)
+{
+    if (!expect_keyword(lexer, "from") || !expect_keyword(lexer, "users") ||
+        !expect_keyword(lexer, "where") || !expect_keyword(lexer, "id") ||
+        !expect_kind(lexer, TOK_EQUALS)) {
+        return 0;
+    }
+
+    if (!parse_id_token(lexer, &statement->where_id)) {
+        return 0;
+    }
+    lex_next(lexer);
+
+    if (!expect_end(lexer)) {
+        return 0;
+    }
+
+    statement->type = STATEMENT_DELETE;
+    return 1;
+}
+
 ParserResult parse_statement(const char *input, Statement *statement)
 {
     if (input == NULL || statement == NULL) {
@@ -450,6 +471,9 @@ ParserResult parse_statement(const char *input, Statement *statement)
     } else if (word_is(&lexer, "update")) {
         lex_next(&lexer);
         parsed = parse_update(&lexer, statement);
+    } else if (word_is(&lexer, "delete")) {
+        lex_next(&lexer);
+        parsed = parse_delete(&lexer, statement);
     }
 
     return parsed ? PARSER_OK : PARSER_SYNTAX_ERROR;

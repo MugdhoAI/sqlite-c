@@ -20,6 +20,7 @@ static void print_help(void)
     puts("INSERT INTO users VALUES (id, 'username', 'email');");
     puts("SELECT * FROM users;");
     puts("UPDATE users SET username = 'name' WHERE id = 1;");
+    puts("DELETE FROM users WHERE id = 1;");
 }
 
 static void print_rows(const Table *table)
@@ -108,6 +109,13 @@ int main(void)
             SqliteResult result = table_update(table, &statement.row,
                                                statement.update_username,
                                                statement.update_email);
+            if (result != SQLITE_OK) {
+                printf("error: %s\n", sqlite_result_string(result));
+            }
+            break;
+        }
+        case STATEMENT_DELETE: {
+            SqliteResult result = table_delete(table, statement.where_id);
             if (result != SQLITE_OK) {
                 printf("error: %s\n", sqlite_result_string(result));
             }
