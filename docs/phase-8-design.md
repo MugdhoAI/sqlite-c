@@ -1,6 +1,6 @@
 # Phase 8 design: contributor ecosystem
 
-**Status:** Design for review. No implementation yet.
+**Status:** Implemented, shipped in the Phase 8 pull request; the seeded issues, the v0.3.0 milestone, and the v0.2.0 release were created alongside it.
 
 Phase 8 of the long term plan: prepare the repository for external development. The plan's deliverables: contribution guidelines (shipped in Phase 7), beginner friendly real value issues, labels (bugs, features, tests, docs), scoped milestones, review expectations, CI requirements, and predictable releases. The standard is the plan's own: welcoming, and technically disciplined. The deliverable is a repository where an outside contributor can make a meaningful, reviewable contribution without guessing how the project works.
 
