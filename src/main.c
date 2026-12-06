@@ -38,6 +38,24 @@ static void print_rows(const Table *table)
     table_scan_close(cursor);
 }
 
+static void print_filtered_rows(Table *table, const Statement *statement)
+{
+    TableCursor *cursor = table_scan_begin(table);
+    if (cursor == NULL) {
+        return;
+    }
+
+    Row row;
+    while (table_scan_next(cursor, &row) == SQLITE_OK) {
+        const char *value = statement->where_text_field == 1 ? row.username : row.email;
+        if (strcmp(value, statement->where_text) == 0) {
+            printf("%d | %s | %s\n", row.id, row.username, row.email);
+        }
+    }
+
+    table_scan_close(cursor);
+}
+
 int main(void)
 {
     SqliteResult open_result;
@@ -94,6 +112,8 @@ int main(void)
                 } else {
                     printf("error: %s\n", sqlite_result_string(result));
                 }
+            } else if (statement.where_text_field > 0) {
+                print_filtered_rows(table, &statement);
             } else {
                 print_rows(table);
             }

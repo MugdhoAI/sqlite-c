@@ -329,7 +329,22 @@ static int parse_select(Lexer *lexer, Statement *statement)
         return expect_end(lexer);
     }
 
-    if (!expect_keyword(lexer, "where") || !expect_keyword(lexer, "id") ||
+    if (!expect_keyword(lexer, "where")) {
+        return 0;
+    }
+
+    if (word_is(lexer, "username") || word_is(lexer, "email")) {
+        statement->where_text_field = word_is(lexer, "username") ? 1 : 2;
+        lex_next(lexer);
+        if (!expect_kind(lexer, TOK_EQUALS) || lexer->kind != TOK_STRING) {
+            return 0;
+        }
+        memcpy(statement->where_text, lexer->text, lexer->length + 1U);
+        lex_next(lexer);
+        return expect_end(lexer);
+    }
+
+    if (!expect_keyword(lexer, "id") ||
         !expect_kind(lexer, TOK_EQUALS)) {
         return 0;
     }

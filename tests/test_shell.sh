@@ -42,3 +42,16 @@ printf '%s\n' "$output" | grep -q "error: row not found"
 printf '%s\n' "$output" | grep -q "syntax error"
 
 rm -f "$database"
+
+rm -f "$database"
+output=$(printf "INSERT INTO users VALUES (1, 'alice', 'alice@example.com');\nINSERT INTO users VALUES (2, 'alice', 'alice2@example.com');\nINSERT INTO users VALUES (3, 'bob', 'bob@example.com');\nSELECT * FROM users WHERE username = 'alice';\nSELECT * FROM users WHERE email = 'bob@example.com';\nSELECT * FROM users WHERE username = 'nobody';\n.exit\n" | ./build/sqlite-c)
+printf '%s\n' "$output" | grep -q "1 | alice | alice@example.com"
+printf '%s\n' "$output" | grep -q "2 | alice | alice2@example.com"
+printf '%s\n' "$output" | grep -q "3 | bob | bob@example.com"
+count=$(printf '%s\n' "$output" | grep -c "alice" || true)
+if [ "$count" != "2" ]; then
+    echo "predicate select printed $count alice lines, expected 2" >&2
+    exit 1
+fi
+
+rm -f "$database"

@@ -221,8 +221,6 @@ static void test_characterization_rejections_hold(void)
                            &statement) == PARSER_SYNTAX_ERROR);
     assert(parse_statement("INSERT INTO users VALUES (1, 'alice', 'a@b.com', 'extra');",
                            &statement) == PARSER_SYNTAX_ERROR);
-    assert(parse_statement("SELECT * FROM users WHERE username = 'alice';",
-                           &statement) == PARSER_SYNTAX_ERROR);
 }
 
 static void test_new_parser_case_and_whitespace_freedom(void)
@@ -320,6 +318,29 @@ static void test_delete_rejections(void)
                            &statement) == PARSER_SYNTAX_ERROR);
 }
 
+static void test_select_text_predicates(void)
+{
+    Statement statement;
+    assert(parse_statement("SELECT * FROM users WHERE username = 'alice';",
+                           &statement) == PARSER_OK);
+    assert(statement.type == STATEMENT_SELECT);
+    assert(statement.where_text_field == 1);
+    assert(strcmp(statement.where_text, "alice") == 0);
+    assert(statement.where_id == 0);
+
+    assert(parse_statement("select * from users where email = 'a@b.com'",
+                           &statement) == PARSER_OK);
+    assert(statement.where_text_field == 2);
+    assert(strcmp(statement.where_text, "a@b.com") == 0);
+
+    assert(parse_statement("SELECT * FROM users WHERE age = '3';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("SELECT * FROM users WHERE username = 5;",
+                           &statement) == PARSER_SYNTAX_ERROR);
+    assert(parse_statement("SELECT * FROM users WHERE id = 'a';",
+                           &statement) == PARSER_SYNTAX_ERROR);
+}
+
 int main(void)
 {
     test_insert();
@@ -347,5 +368,6 @@ int main(void)
     test_update_rejections();
     test_delete_grammar();
     test_delete_rejections();
+    test_select_text_predicates();
     return 0;
 }

@@ -22,6 +22,8 @@ typedef struct {
     StatementType type;
     Row row;
     int where_id;
+    int where_text_field;
+    char where_text[SQLITE_EMAIL_MAX + 1];
     int update_username;
     int update_email;
 } Statement;
