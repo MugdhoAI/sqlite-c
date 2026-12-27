@@ -13,3 +13,7 @@
 - [ ] Documentation updated where behavior, the file format, or the API changed
 - [ ] New behavior is covered by tests, and the tests fail without this change
 - [ ] No unrelated changes in this pull request
+
+## Winter of Code Social
+
+- [ ] I am contributing through Winter of Code Social 2026 and registered with this GitHub account. Maintainer: please apply the exact lowercase `wocs` label and exactly one level label before merge, after human review.
