@@ -31,6 +31,17 @@ typedef struct {
     int txn_active;
 } Pager;
 
+#ifdef PAGER_TEST_FAULTS
+/* Test binaries only: fail the next matching uncached page operation once. */
+typedef enum {
+    PAGER_TEST_FAULT_NONE = 0,
+    PAGER_TEST_FAULT_PAGE_READ,
+    PAGER_TEST_FAULT_PAGE_ALLOC
+} PagerTestFault;
+
+void pager_test_fail_next(PagerTestFault fault);
+#endif
+
 Pager *pager_open(const char *filename, PagerResult *result);
 PagerResult pager_close(Pager *pager);
 void *pager_get_page(Pager *pager, size_t page_number, PagerResult *result);
