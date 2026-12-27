@@ -46,3 +46,7 @@ The maintainer aims to give a first response to every issue and pull request wit
 ## Releases
 
 Versions tag states of the engine on main; there is no release branch. Release notes summarize behavior changes in plain language and always call out file format changes explicitly: a format version bump is the headline of its release, never a footnote, and the notes state what happens to databases written by the previous version. A release is cut when a phase of the long term plan or a milestone completes, not on a calendar schedule.
+
+## Winter of Code Social (WOCS) 2026
+
+This project welcomes Winter of Code Social contributors. Register at https://woc.codesocial.tech with the GitHub account you will open pull requests from, then comment on an unassigned issue labelled `wocs` plus exactly one of `level 1`, `level 2`, or `level 3`, briefly explaining your approach, and wait for the maintainer to assign it before starting. Work on one issue at a time and link it in your pull request with `Closes #<number>`. The maintainer reviews every pull request by hand and applies the exact lowercase `wocs` label and one level label before merging, so points are recorded correctly. Tick the WOCS box in the pull request template if you are contributing through the program.
