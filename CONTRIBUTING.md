@@ -50,3 +50,7 @@ Versions tag states of the engine on main; there is no release branch. Release n
 ## Winter of Code Social (WOCS) 2026
 
 This project welcomes Winter of Code Social contributors. Register at https://woc.codesocial.tech with the GitHub account you will open pull requests from, then comment on an unassigned issue labelled `wocs` plus exactly one of `level 1`, `level 2`, or `level 3`, briefly explaining your approach, and wait for the maintainer to assign it before starting. Work on one issue at a time and link it in your pull request with `Closes #<number>`. The maintainer reviews every pull request by hand and applies the exact lowercase `wocs` label and one level label before merging, so points are recorded correctly. Tick the WOCS box in the pull request template if you are contributing through the program.
+
+## AI assistance policy
+
+AI tools may help you explore the codebase, understand an issue, draft code or documentation, and prepare tests. You remain responsible for the contribution: review every line, verify factual claims against primary sources, run the relevant checks, and be able to explain the change in review. Disclose AI assistance in your pull request. Do not submit bulk generated, copied, or unreviewed content, and do not use AI to inflate scope or labels. Pull requests that the author cannot explain or verify may be closed.
