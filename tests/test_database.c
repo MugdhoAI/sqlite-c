@@ -1919,6 +1919,97 @@ static void test_pager_faults_reach_table_api(void)
     remove(filename);
 }
 
+static void test_update_single_descent_semantics(void)
+{
+    const char *filename = "build/test_database.db";
+    remove(filename);
+    remove("build/test_database.db-journal");
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL);
+
+    assert(table_begin(table) == SQLITE_OK);
+    for (int id = 1; id <= 2000; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_commit(table) == SQLITE_OK);
+
+    /* Partial updates in a multi-level tree preserve untouched fields. */
+    Row change = {0};
+    change.id = 1500;
+    snprintf(change.username, sizeof(change.username), "renamed1500");
+    assert(table_update(table, &change, 1, 0) == SQLITE_OK);
+
+    Row found;
+    assert(table_find(table, 1500, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed1500") == 0);
+    assert(strcmp(found.email, "user1500@example.com") == 0);
+
+    snprintf(change.email, sizeof(change.email), "moved1500@example.com");
+    assert(table_update(table, &change, 0, 1) == SQLITE_OK);
+    assert(table_find(table, 1500, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed1500") == 0);
+    assert(strcmp(found.email, "moved1500@example.com") == 0);
+
+    change.id = 7;
+    snprintf(change.username, sizeof(change.username), "both7");
+    snprintf(change.email, sizeof(change.email), "both7@example.com");
+    assert(table_update(table, &change, 1, 1) == SQLITE_OK);
+    assert(table_size(table) == 2000U);
+
+    /* Rollback restores prior field values (leaf before-image still journaled). */
+    assert(table_begin(table) == SQLITE_OK);
+    Row rolled = {0};
+    rolled.id = 1500;
+    snprintf(rolled.username, sizeof(rolled.username), "tempname");
+    assert(table_update(table, &rolled, 1, 0) == SQLITE_OK);
+    assert(table_find(table, 1500, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "tempname") == 0);
+    assert(table_rollback(table) == SQLITE_OK);
+
+    assert(table_find(table, 1500, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed1500") == 0);
+    assert(strcmp(found.email, "moved1500@example.com") == 0);
+
+    /* Missing row inside an open transaction leaves the transaction usable. */
+    assert(table_begin(table) == SQLITE_OK);
+    Row missing = make_row(9999);
+    assert(table_update(table, &missing, 1, 1) == SQLITE_ROW_NOT_FOUND);
+    Row valid = {0};
+    valid.id = 1500;
+    snprintf(valid.email, sizeof(valid.email), "final1500@example.com");
+    assert(table_update(table, &valid, 0, 1) == SQLITE_OK);
+    assert(table_commit(table) == SQLITE_OK);
+
+    /* Validation errors still take precedence over SQLITE_ROW_NOT_FOUND. */
+    Row bad = make_row(9999);
+    assert(table_update(table, &bad, 0, 0) == SQLITE_INVALID_ID);
+    bad.username[0] = '\0';
+    assert(table_update(table, &bad, 1, 0) == SQLITE_INVALID_USERNAME);
+    bad = make_row(9999);
+    bad.email[0] = '\0';
+    assert(table_update(table, &bad, 0, 1) == SQLITE_INVALID_EMAIL);
+    bad = make_row(0);
+    assert(table_update(table, &bad, 1, 1) == SQLITE_INVALID_ID);
+
+    /* Changes persist across close and reopen. */
+    assert(table_close(table) == SQLITE_OK);
+    table = table_open(filename, &result);
+    assert(table != NULL);
+    assert(table_size(table) == 2000U);
+    assert(table_find(table, 1500, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "renamed1500") == 0);
+    assert(strcmp(found.email, "final1500@example.com") == 0);
+    assert(table_find(table, 7, &found) == SQLITE_OK);
+    assert(strcmp(found.username, "both7") == 0);
+    assert(strcmp(found.email, "both7@example.com") == 0);
+    assert(table_close(table) == SQLITE_OK);
+    remove(filename);
+    remove("build/test_database.db-journal");
+}
+
 int main(void)
 {
     test_pager_faults_reach_table_api();
@@ -1949,6 +2040,7 @@ int main(void)
     test_scale_20000_mixed_order();
     test_randomized_inserts_match_model();
     test_capacity_at_new_limit_keeps_tree_intact();
+    test_update_single_descent_semantics();
     return 0;
     test_update_row();
     test_update_missing_and_invalid();
