@@ -29,3 +29,15 @@ jobs:
 
       - name: Run tests with AddressSanitizer and UBSan
         run: make clean && make test CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+
+  macos:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with strict warnings
+        run: make clean && make
+
+      - name: Run test suite
+        run: make test
