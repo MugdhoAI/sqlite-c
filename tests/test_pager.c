@@ -230,8 +230,10 @@ static void test_pager_get_page_rejects_null_result(void)
 
 static void test_pager_flush_reports_write_failure(void)
 {
+#if defined(__linux__)
     FILE *probe = fopen("/dev/full", "r+b");
     if (probe == NULL) {
+        puts("SKIP: test_pager_flush_reports_write_failure (/dev/full unavailable)");
         return;
     }
     fclose(probe);
@@ -247,6 +249,10 @@ static void test_pager_flush_reports_write_failure(void)
 
     assert(pager_flush(pager, 0) == PAGER_IO_ERROR);
     assert(pager_close(pager) == PAGER_IO_ERROR);
+#else
+    /* /dev/full is a Linux-specific device used to force flush write errors. */
+    puts("SKIP: test_pager_flush_reports_write_failure (requires Linux /dev/full)");
+#endif
 }
 
 static void test_pager_open_rejects_missing_directory(void)

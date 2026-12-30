@@ -503,8 +503,10 @@ static void test_descending_insert_at_scale(void)
 
 static void test_flush_failure_on_full_device_is_reported(void)
 {
+#if defined(__linux__)
     FILE *probe = fopen("/dev/full", "r+b");
     if (probe == NULL) {
+        puts("SKIP: test_flush_failure_on_full_device_is_reported (/dev/full unavailable)");
         return;
     }
     fclose(probe);
@@ -518,6 +520,10 @@ static void test_flush_failure_on_full_device_is_reported(void)
     assert(table_insert(table, &row) == SQLITE_IO_ERROR);
     assert(table_rollback(table) == SQLITE_NO_TRANSACTION);
     assert(table_close(table) == SQLITE_IO_ERROR);
+#else
+    /* /dev/full is a Linux-specific device used to force flush write errors. */
+    puts("SKIP: test_flush_failure_on_full_device_is_reported (requires Linux /dev/full)");
+#endif
 }
 
 static void test_open_rejects_missing_directory(void)
