@@ -427,14 +427,9 @@ PagerResult pager_close(Pager *pager)
         (void)pager_txn_rollback(pager);
     }
 
-    PagerResult result = PAGER_OK;
+    PagerResult result = pager_flush_dirty(pager);
     for (size_t page_number = 0; page_number < pager->num_pages; ++page_number) {
-        if (pager->pages[page_number] != NULL) {
-            if (pager_flush(pager, page_number) != PAGER_OK) {
-                result = PAGER_IO_ERROR;
-            }
-            free(pager->pages[page_number]);
-        }
+        free(pager->pages[page_number]);
     }
 
     if (fclose(pager->file) != 0) {
@@ -507,6 +502,9 @@ void *pager_get_page(Pager *pager, size_t page_number, PagerResult *result)
                 *result = PAGER_IO_ERROR;
                 return NULL;
             }
+        } else {
+            /* Pages allocated beyond the current file length must be flushed. */
+            bit_set(pager->dirty_pages, page_number);
         }
 
         pager->pages[page_number] = page;
@@ -548,11 +546,73 @@ PagerResult pager_flush_dirty(Pager *pager)
         return PAGER_INVALID_ARGUMENT;
     }
 
-    for (size_t page_number = 0; page_number < pager->num_pages; ++page_number) {
-        if (pager->pages[page_number] != NULL &&
-            bit_is_set(pager->dirty_pages, page_number) &&
-            pager_flush(pager, page_number) != PAGER_OK) {
+    size_t byte_count = (pager->num_pages + 7U) / 8U;
+    int wrote_any = 0;
+    size_t next_sequential_page = 0U;
+    size_t max_written_end = pager->file_length;
+
+    for (size_t byte_index = 0; byte_index < byte_count; ++byte_index) {
+        unsigned char mask = pager->dirty_pages[byte_index];
+        if (mask == 0U) {
+            continue;
+        }
+
+        for (size_t bit = 0; bit < 8U; ++bit) {
+            if ((mask & (1U << bit)) == 0U) {
+                continue;
+            }
+
+            size_t page_number = (byte_index * 8U) + bit;
+            if (page_number >= pager->num_pages ||
+                pager->pages[page_number] == NULL) {
+                continue;
+            }
+
+            if (!wrote_any || page_number != next_sequential_page) {
+                if (fseek(pager->file, (long)(page_number * PAGE_SIZE), SEEK_SET) != 0) {
+                    return PAGER_IO_ERROR;
+                }
+            }
+
+            if (fwrite(pager->pages[page_number], PAGE_SIZE, 1, pager->file) != 1) {
+                return PAGER_IO_ERROR;
+            }
+
+            wrote_any = 1;
+            next_sequential_page = page_number + 1U;
+            size_t end = (page_number + 1U) * PAGE_SIZE;
+            if (end > max_written_end) {
+                max_written_end = end;
+            }
+        }
+    }
+
+    if (wrote_any) {
+        if (fflush(pager->file) != 0) {
             return PAGER_IO_ERROR;
+        }
+
+        if (max_written_end > pager->file_length) {
+            pager->file_length = max_written_end;
+        }
+
+        for (size_t byte_index = 0; byte_index < byte_count; ++byte_index) {
+            unsigned char mask = pager->dirty_pages[byte_index];
+            if (mask == 0U) {
+                continue;
+            }
+
+            for (size_t bit = 0; bit < 8U; ++bit) {
+                if ((mask & (1U << bit)) == 0U) {
+                    continue;
+                }
+
+                size_t page_number = (byte_index * 8U) + bit;
+                if (page_number < pager->num_pages &&
+                    pager->pages[page_number] != NULL) {
+                    bit_clear(pager->dirty_pages, page_number);
+                }
+            }
         }
     }
 
@@ -585,8 +645,7 @@ PagerResult pager_mark_write(Pager *pager, size_t page_number, const void *page)
     write_u32(number_bytes, (uint32_t)page_number);
     if (fwrite(number_bytes, 1, sizeof(number_bytes), pager->journal_file) !=
             sizeof(number_bytes) ||
-        fwrite(page, PAGE_SIZE, 1, pager->journal_file) != 1 ||
-        fflush(pager->journal_file) != 0) {
+        fwrite(page, PAGE_SIZE, 1, pager->journal_file) != 1) {
         return PAGER_IO_ERROR;
     }
 
@@ -606,11 +665,8 @@ PagerResult pager_txn_begin(Pager *pager)
         return PAGER_INVALID_ARGUMENT;
     }
 
-    for (size_t page_number = 0; page_number < pager->num_pages; ++page_number) {
-        if (pager->pages[page_number] != NULL &&
-            pager_flush(pager, page_number) != PAGER_OK) {
-            return PAGER_IO_ERROR;
-        }
+    if (pager_flush_dirty(pager) != PAGER_OK) {
+        return PAGER_IO_ERROR;
     }
 
     FILE *journal = fopen(pager->journal_filename, "w+b");

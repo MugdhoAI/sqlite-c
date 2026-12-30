@@ -1,3 +1,4 @@
+#include "btree.h"
 #include "sqlite.h"
 
 #include <assert.h>
@@ -2010,9 +2011,234 @@ static void test_update_single_descent_semantics(void)
     remove("build/test_database.db-journal");
 }
 
+static size_t count_bitmap_bits(const unsigned char *bitmap, size_t num_pages)
+{
+    size_t count = 0U;
+    for (size_t p = 0U; p < num_pages; ++p) {
+        if (((unsigned)bitmap[p / 8U] >> (unsigned)(p % 8U)) & 1U) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+static void test_btree_read_only_descent_and_journaling(void)
+{
+    const char *filename = "build/test_database_ro_descent.db";
+    const char *journal = "build/test_database_ro_descent.db-journal";
+    remove(filename);
+    remove(journal);
+
+    /* Build a 3-level B-tree (root -> internal -> leaf) with even IDs 2..14000. */
+    PagerResult pager_result;
+    Pager *pager = pager_open(filename, &pager_result);
+    assert(pager != NULL && pager_result == PAGER_OK);
+
+    BTreeResult tree_result;
+    BTree *tree = btree_open(pager, &tree_result);
+    assert(tree != NULL && tree_result == BTREE_OK);
+
+    assert(btree_begin(tree) == BTREE_OK);
+    for (int i = 1; i <= 7000; ++i) {
+        Row row = make_row(i * 2);
+        assert(btree_insert(tree, &row) == BTREE_OK);
+    }
+    /* Remove one middle row so its leaf has 12 rows (room for a non-splitting insert). */
+    assert(btree_delete(tree, 5000) == BTREE_OK);
+    assert(btree_commit(tree) == BTREE_OK);
+
+    /* After commit, no pages remain dirty; btree_flush must keep dirty count at zero. */
+    assert(count_bitmap_bits(pager->dirty_pages, pager->num_pages) == 0U);
+    assert(btree_flush(tree) == BTREE_OK);
+    assert(count_bitmap_bits(pager->dirty_pages, pager->num_pages) == 0U);
+
+    /* Duplicate insert and missing delete must not dirty or journal any page. */
+    assert(btree_begin(tree) == BTREE_OK);
+    Row dup = make_row(5002);
+    assert(btree_insert(tree, &dup) == BTREE_DUPLICATE_KEY);
+    assert(pager->journal_entries == 0U);
+    assert(count_bitmap_bits(pager->dirty_pages, pager->num_pages) == 0U);
+
+    assert(btree_delete(tree, 5000) == BTREE_ROW_NOT_FOUND);
+    assert(pager->journal_entries == 0U);
+    assert(count_bitmap_bits(pager->dirty_pages, pager->num_pages) == 0U);
+
+    /* Non-splitting, non-max insert journals only the target leaf (no ancestors). */
+    Row non_max = make_row(5000);
+    assert(btree_insert(tree, &non_max) == BTREE_OK);
+    assert(pager->journal_entries == 1U);
+    assert(count_bitmap_bits(pager->dirty_pages, pager->num_pages) == 1U);
+    assert(btree_rollback(tree) == BTREE_OK);
+
+    /* Non-underflowing, non-max delete journals only the target leaf and metadata page 0. */
+    assert(btree_begin(tree) == BTREE_OK);
+    assert(btree_delete(tree, 5002) == BTREE_OK);
+    assert(pager->journal_entries == 2U);
+    assert(count_bitmap_bits(pager->dirty_pages, pager->num_pages) == 2U);
+    assert(btree_rollback(tree) == BTREE_OK);
+
+    /* Update-only transaction journals only the modified leaf (metadata unchanged). */
+    assert(btree_begin(tree) == BTREE_OK);
+    Row upd = {0};
+    upd.id = 5002;
+    snprintf(upd.email, sizeof(upd.email), "updated5002@example.com");
+    assert(btree_update(tree, &upd, 0, 1) == BTREE_OK);
+    assert(pager->journal_entries == 1U);
+    assert(btree_commit(tree) == BTREE_OK);
+
+    /* Verify rollback after a split in a 3-level tree restores ancestor internal pages. */
+    assert(btree_begin(tree) == BTREE_OK);
+    for (int id = 1; id <= 30; id += 2) {
+        Row row = make_row(id);
+        assert(btree_insert(tree, &row) == BTREE_OK);
+    }
+    assert(pager->journal_entries >= 2U);
+    assert(btree_rollback(tree) == BTREE_OK);
+
+    Row found;
+    assert(btree_find(tree, 1, &found) == BTREE_ROW_NOT_FOUND);
+    assert(btree_find(tree, 5000, &found) == BTREE_ROW_NOT_FOUND);
+    assert(btree_find(tree, 5002, &found) == BTREE_OK);
+    assert(strcmp(found.email, "updated5002@example.com") == 0);
+
+    assert(btree_close(tree) == BTREE_OK);
+    assert(pager_close(pager) == PAGER_OK);
+
+    /* Reopen validates full tree structure (separators, parents, freelist, leaf chain). */
+    SqliteResult db_result;
+    Table *table = table_open(filename, &db_result);
+    assert(table != NULL && db_result == SQLITE_OK);
+    assert(table_size(table) == 6999U);
+    assert(table_find(table, 5002, &found) == SQLITE_OK);
+    assert(strcmp(found.email, "updated5002@example.com") == 0);
+    assert(table_close(table) == SQLITE_OK);
+
+    remove(filename);
+    remove(journal);
+}
+
+static void test_multilevel_splits_deletes_separators_and_rollback(void)
+{
+    const char *filename = "build/test_database_multilevel_opt.db";
+    const char *journal = "build/test_database_multilevel_opt.db-journal";
+    remove(filename);
+    remove(journal);
+
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL && result == SQLITE_OK);
+
+    /* Build a 3-level tree with gaps: 10, 20, ..., 80000 (8,000 rows). */
+    assert(table_begin(table) == SQLITE_OK);
+    for (int i = 1; i <= 8000; ++i) {
+        Row row = make_row(i * 10);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    /* Reopen and test binary-search boundary lookups across all separator edges. */
+    table = table_open(filename, &result);
+    assert(table != NULL && result == SQLITE_OK);
+    assert(table_size(table) == 8000U);
+
+    Row found;
+    assert(table_find(table, 1, &found) == SQLITE_ROW_NOT_FOUND);
+    assert(table_find(table, 80001, &found) == SQLITE_ROW_NOT_FOUND);
+    for (int i = 1; i <= 8000; ++i) {
+        int id = i * 10;
+        assert(table_find(table, id, &found) == SQLITE_OK);
+        assert(found.id == id);
+        if (i % 13 == 0) {
+            /* Separator boundary: key == sep, sep - 1, sep + 1. */
+            assert(table_find(table, id - 1, &found) == SQLITE_ROW_NOT_FOUND);
+            assert(table_find(table, id + 1, &found) == SQLITE_ROW_NOT_FOUND);
+        }
+    }
+
+    /* Exercise every split_leaf_pages position: insert_at == 0, middle (<7 and >=7), and end. */
+    assert(table_begin(table) == SQLITE_OK);
+    for (int id = 9; id >= 1; --id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    for (int base = 1000; base <= 1260; base += 10) {
+        Row left_mid = make_row(base + 3);
+        Row right_mid = make_row(base + 7);
+        assert(table_insert(table, &left_mid) == SQLITE_OK);
+        assert(table_insert(table, &right_mid) == SQLITE_OK);
+    }
+    for (int id = 80001; id <= 80040; ++id) {
+        Row row = make_row(id);
+        assert(table_insert(table, &row) == SQLITE_OK);
+    }
+    size_t after_inserts = table_size(table);
+    assert(after_inserts == 8000U + 9U + 54U + 40U);
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    /* Reopen validates all split leaves, internal insertions, and separators. */
+    table = table_open(filename, &result);
+    assert(table != NULL && result == SQLITE_OK);
+    assert(table_size(table) == after_inserts);
+
+    /* Rollback test: delete max keys + trigger leaf merges & internal underflow, then abort. */
+    assert(table_begin(table) == SQLITE_OK);
+    for (int i = 1; i <= 3000; ++i) {
+        assert(table_delete(table, i * 10) == SQLITE_OK);
+    }
+    assert(table_size(table) == after_inserts - 3000U);
+    assert(table_rollback(table) == SQLITE_OK);
+    assert(table_size(table) == after_inserts);
+
+    /* Commit deletes covering non-max, max-key separator updates, redistributions, and merges. */
+    assert(table_begin(table) == SQLITE_OK);
+    for (int i = 13; i <= 260; i += 13) {
+        /* Delete leaf maximum keys (separator updates) and non-max keys. */
+        assert(table_delete(table, i * 10) == SQLITE_OK);
+    }
+    for (int i = 2001; i <= 7500; ++i) {
+        assert(table_delete(table, i * 10) == SQLITE_OK);
+    }
+    /* Delete rightmost keys too (triggers rightmost child merge in remove_child). */
+    for (int id = 80040; id >= 80001; --id) {
+        assert(table_delete(table, id) == SQLITE_OK);
+    }
+    for (int i = 7501; i <= 8000; ++i) {
+        assert(table_delete(table, i * 10) == SQLITE_OK);
+    }
+    size_t expected_remaining = after_inserts - 20U - 5500U - 40U - 500U;
+    assert(table_size(table) == expected_remaining);
+    assert(table_commit(table) == SQLITE_OK);
+    assert(table_close(table) == SQLITE_OK);
+
+    /* Reopen runs full validate_tree() and checks exact remaining rows via scan. */
+    table = table_open(filename, &result);
+    assert(table != NULL && result == SQLITE_OK);
+    assert(table_size(table) == expected_remaining);
+
+    TableCursor *cursor = table_scan_begin(table);
+    assert(cursor != NULL);
+    size_t scanned = 0U;
+    int prev_id = 0;
+    while (table_scan_next(cursor, &found) == SQLITE_OK) {
+        assert(found.id > prev_id);
+        prev_id = found.id;
+        ++scanned;
+    }
+    table_scan_close(cursor);
+    assert(scanned == expected_remaining);
+    assert(table_close(table) == SQLITE_OK);
+
+    remove(filename);
+    remove(journal);
+}
+
 int main(void)
 {
     test_pager_faults_reach_table_api();
+    test_btree_read_only_descent_and_journaling();
+    test_multilevel_splits_deletes_separators_and_rollback();
     test_insert_and_read();
     test_btree_split_and_order();
     test_btree_mixed_insertion_order();
