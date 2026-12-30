@@ -243,27 +243,14 @@ SqliteResult table_update(Table *table, const Row *row, int set_username, int se
         return SQLITE_INVALID_EMAIL;
     }
 
-    Row merged;
-    SqliteResult found = table_find(table, row->id, &merged);
-    if (found != SQLITE_OK) {
-        return found;
-    }
-
-    if (set_username) {
-        memcpy(merged.username, row->username, sizeof(merged.username));
-    }
-
-    if (set_email) {
-        memcpy(merged.email, row->email, sizeof(merged.email));
-    }
-
     int started = 0;
     BTreeResult begun = begin_autocommit(table, &started);
     if (begun != BTREE_OK) {
         return map_btree_result(begun);
     }
 
-    return finish_autocommit(table, started, btree_update(table->tree, &merged));
+    return finish_autocommit(table, started,
+                             btree_update(table->tree, row, set_username, set_email));
 }
 
 static SqliteResult collect_matching_ids(Table *table, int field, const char *value,

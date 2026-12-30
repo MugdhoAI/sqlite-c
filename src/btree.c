@@ -1218,9 +1218,9 @@ BTreeResult btree_find(const BTree *tree, int id, Row *row)
     }
 }
 
-BTreeResult btree_update(BTree *tree, const Row *row)
+BTreeResult btree_update(BTree *tree, const Row *row, int set_username, int set_email)
 {
-    if (tree == NULL || row == NULL || row->id <= 0) {
+    if (tree == NULL || row == NULL || row->id <= 0 || (!set_username && !set_email)) {
         return BTREE_INVALID_ARGUMENT;
     }
 
@@ -1228,7 +1228,7 @@ BTreeResult btree_update(BTree *tree, const Row *row)
     uint32_t page_number = tree->root_page;
 
     for (;;) {
-        unsigned char *page = page_for(tree, page_number, &result);
+        const unsigned char *page = const_page_for(tree, page_number, &result);
         if (page == NULL) {
             return result;
         }
@@ -1237,7 +1237,19 @@ BTreeResult btree_update(BTree *tree, const Row *row)
             uint32_t count = node_count(page);
             uint32_t index = leaf_find_index(page, row->id);
             if (index < count && leaf_key(page, index) == (uint32_t)row->id) {
-                serialize_row(leaf_cell(page, index), row);
+                unsigned char *writable = page_for(tree, page_number, &result);
+                if (writable == NULL) {
+                    return result;
+                }
+                unsigned char *cell = leaf_cell(writable, index);
+                if (set_username) {
+                    memcpy(cell + sizeof(uint32_t), row->username,
+                           SQLITE_USERNAME_MAX + 1U);
+                }
+                if (set_email) {
+                    memcpy(cell + sizeof(uint32_t) + SQLITE_USERNAME_MAX + 1U,
+                           row->email, SQLITE_EMAIL_MAX + 1U);
+                }
                 return BTREE_OK;
             }
             return BTREE_ROW_NOT_FOUND;

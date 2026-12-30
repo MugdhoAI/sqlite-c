@@ -30,7 +30,7 @@ BTreeResult btree_rollback(BTree *tree);
 int btree_in_transaction(const BTree *tree);
 
 BTreeResult btree_insert(BTree *tree, const Row *row);
-BTreeResult btree_update(BTree *tree, const Row *row);
+BTreeResult btree_update(BTree *tree, const Row *row, int set_username, int set_email);
 BTreeResult btree_delete(BTree *tree, int id);
 BTreeResult btree_find(const BTree *tree, int id, Row *row);
 void btree_print(const BTree *tree);
