@@ -263,6 +263,26 @@ static BTreeResult write_metadata(BTree *tree)
     return BTREE_OK;
 }
 
+static BTreeResult sync_metadata_if_needed(BTree *tree)
+{
+    BTreeResult result;
+    const unsigned char *page = const_page_for(tree, 0, &result);
+    if (page == NULL) {
+        return result;
+    }
+
+    if (read_u32(page) == META_MAGIC &&
+        read_u32(page + 4U) == META_VERSION &&
+        read_u32(page + 8U) == tree->root_page &&
+        read_u32(page + 12U) == tree->row_count &&
+        read_u32(page + 16U) == tree->freelist_head &&
+        read_u32(page + 20U) == tree->freelist_count) {
+        return BTREE_OK;
+    }
+
+    return write_metadata(tree);
+}
+
 static uint32_t leaf_find_index(const unsigned char *page, int id)
 {
     uint32_t low = 0;
@@ -284,15 +304,21 @@ static uint32_t leaf_find_index(const unsigned char *page, int id)
 
 static uint32_t internal_child_index(const unsigned char *page, int id)
 {
-    uint32_t count = node_count(page);
+    uint32_t low = 0;
+    uint32_t high = node_count(page);
 
-    for (uint32_t i = 0; i < count; ++i) {
-        if ((uint32_t)id <= internal_key(page, i)) {
-            return i;
+    while (low < high) {
+        uint32_t middle = low + ((high - low) / 2U);
+        uint32_t key = internal_key(page, middle);
+
+        if (key < (uint32_t)id) {
+            low = middle + 1U;
+        } else {
+            high = middle;
         }
     }
 
-    return count;
+    return low;
 }
 
 static uint32_t child_page_at(const unsigned char *page, uint32_t index)
@@ -321,19 +347,24 @@ static BTreeResult update_parent_separator(BTree *tree, uint32_t page_number)
 
     for (;;) {
         BTreeResult result;
-        unsigned char *child_page = page_for(tree, child, &result);
+        const unsigned char *child_page = const_page_for(tree, child, &result);
         if (child_page == NULL) {
             return result;
         }
 
         uint32_t parent_page = node_parent(child_page);
-        if (parent_page == 0) {
+        if (parent_page == 0U) {
             return BTREE_OK;
         }
 
-        unsigned char *parent = page_for(tree, parent_page, &result);
+        const unsigned char *parent = const_page_for(tree, parent_page, &result);
         if (parent == NULL) {
             return result;
+        }
+
+        if (internal_right_child(parent) == child) {
+            child = parent_page;
+            continue;
         }
 
         uint32_t count = node_count(parent);
@@ -342,17 +373,26 @@ static BTreeResult update_parent_separator(BTree *tree, uint32_t page_number)
             ++index;
         }
 
-        if (index < count) {
-            write_u32(internal_cell(parent, index) + 4U,
-                      max_key(tree, child, &result));
-            return result;
-        }
-
-        if (internal_right_child(parent) != child) {
+        if (index >= count) {
             return BTREE_CORRUPT;
         }
 
-        child = parent_page;
+        uint32_t new_separator = max_key(tree, child, &result);
+        if (result != BTREE_OK) {
+            return result;
+        }
+
+        if (internal_key(parent, index) == new_separator) {
+            return BTREE_OK;
+        }
+
+        unsigned char *writable_parent = page_for(tree, parent_page, &result);
+        if (writable_parent == NULL) {
+            return result;
+        }
+
+        write_u32(internal_cell(writable_parent, index) + 4U, new_separator);
+        return BTREE_OK;
     }
 }
 
@@ -370,13 +410,15 @@ static BTreeResult internal_insert(BTree *tree, uint32_t parent_page,
         return BTREE_TABLE_FULL;
     }
 
-    uint32_t insert_at = 0;
-    while (insert_at < count && internal_child(parent, insert_at) != left_child) {
-        ++insert_at;
-    }
-
-    if (insert_at == count && internal_right_child(parent) != left_child) {
-        return BTREE_CORRUPT;
+    uint32_t insert_at = count;
+    if (internal_right_child(parent) != left_child) {
+        insert_at = 0;
+        while (insert_at < count && internal_child(parent, insert_at) != left_child) {
+            ++insert_at;
+        }
+        if (insert_at == count) {
+            return BTREE_CORRUPT;
+        }
     }
 
     uint32_t separator = max_key(tree, left_child, &result);
@@ -390,10 +432,16 @@ static BTreeResult internal_insert(BTree *tree, uint32_t parent_page,
         write_u32(cell, left_child);
         write_u32(cell + 4U, separator);
     } else {
-        for (uint32_t i = count + 1U; i > insert_at + 1U; --i) {
-            memcpy(internal_cell(parent, i - 1U),
-                   internal_cell(parent, i - 2U),
-                   INTERNAL_CELL_SIZE);
+        uint32_t right_separator = max_key(tree, right_child, &result);
+        if (result != BTREE_OK) {
+            return result;
+        }
+
+        uint32_t move_count = count - insert_at - 1U;
+        if (move_count > 0U) {
+            memmove(internal_cell(parent, insert_at + 2U),
+                    internal_cell(parent, insert_at + 1U),
+                    (size_t)move_count * INTERNAL_CELL_SIZE);
         }
 
         write_u32(internal_cell(parent, insert_at), left_child);
@@ -401,10 +449,7 @@ static BTreeResult internal_insert(BTree *tree, uint32_t parent_page,
 
         unsigned char *right_cell = internal_cell(parent, insert_at + 1U);
         write_u32(right_cell, right_child);
-        write_u32(right_cell + 4U, max_key(tree, right_child, &result));
-        if (result != BTREE_OK) {
-            return result;
-        }
+        write_u32(right_cell + 4U, right_separator);
     }
 
     set_node_count(parent, count + 1U);
@@ -482,45 +527,58 @@ static BTreeResult split_leaf_pages(BTree *tree, uint32_t leaf_page,
     }
 
     uint32_t old_count = node_count(old_page);
-    Row combined[LEAF_MAX_CELLS + 1U];
     uint32_t insert_at = leaf_find_index(old_page, id);
-
-    for (uint32_t i = 0; i < old_count + 1U; ++i) {
-        if (i == insert_at) {
-            combined[i] = *row;
-        } else {
-            uint32_t source = i > insert_at ? i - 1U : i;
-            deserialize_row(&combined[i], const_leaf_cell(old_page, source));
-        }
-    }
-
     uint32_t parent = node_parent(old_page);
     uint32_t next = leaf_next(old_page);
     uint32_t left_count = LEAF_SPLIT_LEFT;
     uint32_t right_count = LEAF_SPLIT_RIGHT;
 
     if (insert_at == old_count) {
-        left_count = LEAF_MAX_CELLS;
+        left_count = old_count;
         right_count = 1U;
-    } else if (insert_at == 0) {
+    } else if (insert_at == 0U) {
         left_count = 1U;
-        right_count = LEAF_MAX_CELLS;
+        right_count = old_count;
     }
 
-    initialize_leaf(old_page, parent);
     initialize_leaf(new_page, parent);
 
-    for (uint32_t i = 0; i < left_count; ++i) {
-        unsigned char *cell = leaf_cell(old_page, i);
-        serialize_row(cell, &combined[i]);
+    if (insert_at < left_count) {
+        memcpy(leaf_cell(new_page, 0U),
+               const_leaf_cell(old_page, left_count - 1U),
+               (size_t)right_count * LEAF_CELL_SIZE);
+
+        uint32_t shift_count = (left_count - 1U) - insert_at;
+        if (shift_count > 0U) {
+            memmove(leaf_cell(old_page, insert_at + 1U),
+                    leaf_cell(old_page, insert_at),
+                    (size_t)shift_count * LEAF_CELL_SIZE);
+        }
+        serialize_row(leaf_cell(old_page, insert_at), row);
+    } else {
+        uint32_t right_insert = insert_at - left_count;
+        if (right_insert > 0U) {
+            memcpy(leaf_cell(new_page, 0U),
+                   const_leaf_cell(old_page, left_count),
+                   (size_t)right_insert * LEAF_CELL_SIZE);
+        }
+        serialize_row(leaf_cell(new_page, right_insert), row);
+
+        uint32_t tail_count = old_count - insert_at;
+        if (tail_count > 0U) {
+            memcpy(leaf_cell(new_page, right_insert + 1U),
+                   const_leaf_cell(old_page, insert_at),
+                   (size_t)tail_count * LEAF_CELL_SIZE);
+        }
     }
+
+    if (old_count > left_count) {
+        memset(leaf_cell(old_page, left_count), 0,
+               (size_t)(old_count - left_count) * LEAF_CELL_SIZE);
+    }
+
     set_node_count(old_page, left_count);
     set_leaf_next(old_page, new_page_number);
-
-    for (uint32_t i = 0; i < right_count; ++i) {
-        unsigned char *cell = leaf_cell(new_page, i);
-        serialize_row(cell, &combined[left_count + i]);
-    }
     set_node_count(new_page, right_count);
     set_leaf_next(new_page, next);
 
@@ -1009,16 +1067,13 @@ BTreeResult btree_flush(BTree *tree)
         return BTREE_OK;
     }
 
-    BTreeResult metadata_result = write_metadata(tree);
+    BTreeResult metadata_result = sync_metadata_if_needed(tree);
     if (metadata_result != BTREE_OK) {
         return metadata_result;
     }
 
-    for (size_t page_number = 0; page_number < tree->pager->num_pages; ++page_number) {
-        if (tree->pager->pages[page_number] != NULL &&
-            pager_flush(tree->pager, page_number) != PAGER_OK) {
-            return BTREE_IO_ERROR;
-        }
+    if (pager_flush_dirty(tree->pager) != PAGER_OK) {
+        return BTREE_IO_ERROR;
     }
 
     return BTREE_OK;
@@ -1061,7 +1116,7 @@ BTreeResult btree_commit(BTree *tree)
         return BTREE_NO_TRANSACTION;
     }
 
-    BTreeResult metadata_result = write_metadata(tree);
+    BTreeResult metadata_result = sync_metadata_if_needed(tree);
     if (metadata_result != BTREE_OK) {
         return metadata_result;
     }
@@ -1127,7 +1182,7 @@ BTreeResult btree_insert(BTree *tree, const Row *row)
     uint32_t depth = 0;
 
     for (;;) {
-        unsigned char *page = page_for(tree, page_number, &result);
+        const unsigned char *page = const_page_for(tree, page_number, &result);
         if (page == NULL) {
             return result;
         }
@@ -1164,15 +1219,24 @@ BTreeResult btree_insert(BTree *tree, const Row *row)
                 return result;
             }
 
-            for (uint32_t i = count; i > index; --i) {
-                memcpy(leaf_cell(page, i), leaf_cell(page, i - 1U), LEAF_CELL_SIZE);
+            unsigned char *writable = page_for(tree, page_number, &result);
+            if (writable == NULL) {
+                return result;
             }
 
-            serialize_row(leaf_cell(page, index), row);
-            set_node_count(page, count + 1U);
-            result = update_parent_separator(tree, page_number);
-            if (result != BTREE_OK) {
-                return result;
+            if (index < count) {
+                memmove(leaf_cell(writable, index + 1U),
+                        leaf_cell(writable, index),
+                        (size_t)(count - index) * LEAF_CELL_SIZE);
+            }
+
+            serialize_row(leaf_cell(writable, index), row);
+            set_node_count(writable, count + 1U);
+            if (depth > 0U && index == count) {
+                result = update_parent_separator(tree, page_number);
+                if (result != BTREE_OK) {
+                    return result;
+                }
             }
 
             ++tree->row_count;
@@ -1448,25 +1512,25 @@ static BTreeResult remove_child(BTree *tree, const uint32_t *path, uint32_t dept
         return result;
     }
 
-    uint32_t parent_of_parent = node_parent(parent);
-    uint32_t total = node_count(parent) + 1U;
-
-    uint32_t children[INTERNAL_MAX_CELLS + 1U];
-    uint32_t kept = 0;
+    uint32_t count = node_count(parent);
+    uint32_t total = count + 1U;
+    uint32_t removed_index = total;
     for (uint32_t i = 0; i < total; ++i) {
-        uint32_t child = child_page_at(parent, i);
-        if (child != removed_child) {
-            children[kept++] = child;
+        if (child_page_at(parent, i) == removed_child) {
+            removed_index = i;
+            break;
         }
     }
 
-    if (kept != total - 1U) {
+    if (removed_index == total) {
         return BTREE_CORRUPT;
     }
 
+    uint32_t kept = total - 1U;
     if (kept == 1U) {
+        uint32_t kept_child_page = child_page_at(parent, removed_index == 0U ? 1U : 0U);
         if (parent_page == tree->root_page) {
-            return absorb_root(tree, children[0]);
+            return absorb_root(tree, kept_child_page);
         }
 
         uint32_t grandparent_page = path[depth - 2U];
@@ -1480,7 +1544,7 @@ static BTreeResult remove_child(BTree *tree, const uint32_t *path, uint32_t dept
         uint32_t swapped[INTERNAL_MAX_CELLS + 1U];
         for (uint32_t i = 0; i < grand_total; ++i) {
             uint32_t child = child_page_at(grandparent, i);
-            swapped[i] = child == parent_page ? children[0] : child;
+            swapped[i] = child == parent_page ? kept_child_page : child;
         }
 
         result = write_internal_node(tree, grandparent_page, grandparent_parent,
@@ -1489,7 +1553,7 @@ static BTreeResult remove_child(BTree *tree, const uint32_t *path, uint32_t dept
             return result;
         }
 
-        unsigned char *kept_child = page_for(tree, children[0], &result);
+        unsigned char *kept_child = page_for(tree, kept_child_page, &result);
         if (kept_child == NULL) {
             return result;
         }
@@ -1497,15 +1561,39 @@ static BTreeResult remove_child(BTree *tree, const uint32_t *path, uint32_t dept
         return free_page(tree, parent_page);
     }
 
-    result = write_internal_node(tree, parent_page, parent_of_parent,
-                                 children, kept);
-    if (result != BTREE_OK) {
-        return result;
-    }
+    if (removed_index == count) {
+        uint32_t new_right = internal_child(parent, count - 1U);
+        memset(internal_cell(parent, count - 1U), 0, INTERNAL_CELL_SIZE);
+        set_internal_right_child(parent, new_right);
+        set_node_count(parent, count - 1U);
 
-    result = update_parent_separator(tree, parent_page);
-    if (result != BTREE_OK) {
-        return result;
+        result = update_parent_separator(tree, parent_page);
+        if (result != BTREE_OK) {
+            return result;
+        }
+    } else {
+        uint32_t updated_left_separator = 0U;
+        if (removed_index > 0U) {
+            uint32_t left_sibling = internal_child(parent, removed_index - 1U);
+            updated_left_separator = max_key(tree, left_sibling, &result);
+            if (result != BTREE_OK) {
+                return result;
+            }
+        }
+
+        uint32_t tail_count = count - removed_index - 1U;
+        if (tail_count > 0U) {
+            memmove(internal_cell(parent, removed_index),
+                    internal_cell(parent, removed_index + 1U),
+                    (size_t)tail_count * INTERNAL_CELL_SIZE);
+        }
+        memset(internal_cell(parent, count - 1U), 0, INTERNAL_CELL_SIZE);
+
+        if (removed_index > 0U) {
+            write_u32(internal_cell(parent, removed_index - 1U) + 4U,
+                      updated_left_separator);
+        }
+        set_node_count(parent, count - 1U);
     }
 
     if (parent_page != tree->root_page && kept < INTERNAL_MIN_CHILDREN) {
@@ -1575,11 +1663,11 @@ static BTreeResult repair_internal_underflow(BTree *tree, const uint32_t *path,
     uint32_t parent_page = path[level - 1U];
 
     BTreeResult result;
-    unsigned char *parent = page_for(tree, parent_page, &result);
+    const unsigned char *parent = const_page_for(tree, parent_page, &result);
     if (parent == NULL) {
         return result;
     }
-    unsigned char *node = page_for(tree, node_page, &result);
+    const unsigned char *node = const_page_for(tree, node_page, &result);
     if (node == NULL) {
         return result;
     }
@@ -1599,7 +1687,7 @@ static BTreeResult repair_internal_underflow(BTree *tree, const uint32_t *path,
 
     if (index > 0U) {
         uint32_t left_page = child_page_at(parent, index - 1U);
-        unsigned char *left = page_for(tree, left_page, &result);
+        const unsigned char *left = const_page_for(tree, left_page, &result);
         if (left == NULL) {
             return result;
         }
@@ -1613,7 +1701,7 @@ static BTreeResult repair_internal_underflow(BTree *tree, const uint32_t *path,
 
     if (index + 1U < parent_total) {
         uint32_t right_page = child_page_at(parent, index + 1U);
-        unsigned char *right = page_for(tree, right_page, &result);
+        const unsigned char *right = const_page_for(tree, right_page, &result);
         if (right == NULL) {
             return result;
         }
@@ -1729,12 +1817,12 @@ static BTreeResult repair_leaf_underflow(BTree *tree, const uint32_t *path,
     uint32_t parent_page = path[depth - 1U];
 
     BTreeResult result;
-    unsigned char *parent = page_for(tree, parent_page, &result);
+    const unsigned char *parent = const_page_for(tree, parent_page, &result);
     if (parent == NULL) {
         return result;
     }
 
-    unsigned char *leaf = page_for(tree, leaf_page, &result);
+    const unsigned char *leaf = const_page_for(tree, leaf_page, &result);
     if (leaf == NULL) {
         return result;
     }
@@ -1754,7 +1842,7 @@ static BTreeResult repair_leaf_underflow(BTree *tree, const uint32_t *path,
 
     if (index > 0U) {
         uint32_t left_page = child_page_at(parent, index - 1U);
-        unsigned char *left = page_for(tree, left_page, &result);
+        const unsigned char *left = const_page_for(tree, left_page, &result);
         if (left == NULL) {
             return result;
         }
@@ -1767,7 +1855,7 @@ static BTreeResult repair_leaf_underflow(BTree *tree, const uint32_t *path,
 
     if (index + 1U < total) {
         uint32_t right_page = child_page_at(parent, index + 1U);
-        unsigned char *right = page_for(tree, right_page, &result);
+        const unsigned char *right = const_page_for(tree, right_page, &result);
         if (right == NULL) {
             return result;
         }
@@ -1797,16 +1885,16 @@ BTreeResult btree_delete(BTree *tree, int id)
     uint32_t path[BTREE_MAX_DEPTH];
     uint32_t depth = 0;
     uint32_t page_number = tree->root_page;
-    unsigned char *leaf = NULL;
+    const unsigned char *leaf_ro = NULL;
 
     for (;;) {
-        unsigned char *page = page_for(tree, page_number, &result);
+        const unsigned char *page = const_page_for(tree, page_number, &result);
         if (page == NULL) {
             return result;
         }
 
         if (node_type(page) == NODE_LEAF) {
-            leaf = page;
+            leaf_ro = page;
             break;
         }
 
@@ -1818,14 +1906,21 @@ BTreeResult btree_delete(BTree *tree, int id)
         page_number = child_page_at(page, internal_child_index(page, id));
     }
 
-    uint32_t count = node_count(leaf);
-    uint32_t index = leaf_find_index(leaf, id);
-    if (index >= count || leaf_key(leaf, index) != (uint32_t)id) {
+    uint32_t count = node_count(leaf_ro);
+    uint32_t index = leaf_find_index(leaf_ro, id);
+    if (index >= count || leaf_key(leaf_ro, index) != (uint32_t)id) {
         return BTREE_ROW_NOT_FOUND;
     }
 
-    memmove(leaf_cell(leaf, index), leaf_cell(leaf, index + 1U),
-            (size_t)(count - index - 1U) * LEAF_CELL_SIZE);
+    unsigned char *leaf = page_for(tree, page_number, &result);
+    if (leaf == NULL) {
+        return result;
+    }
+
+    if (count - index - 1U > 0U) {
+        memmove(leaf_cell(leaf, index), leaf_cell(leaf, index + 1U),
+                (size_t)(count - index - 1U) * LEAF_CELL_SIZE);
+    }
     set_node_count(leaf, count - 1U);
     tree->row_count -= 1U;
 
@@ -1839,7 +1934,10 @@ BTreeResult btree_delete(BTree *tree, int id)
     }
 
     if (count - 1U >= LEAF_MIN_CELLS) {
-        return update_parent_separator(tree, page_number);
+        if (index == count - 1U) {
+            return update_parent_separator(tree, page_number);
+        }
+        return BTREE_OK;
     }
 
     return repair_leaf_underflow(tree, path, depth, page_number);
