@@ -81,6 +81,8 @@ Durability rests on POSIX `fsync` of the journal, the database, and the containi
 
 The Makefile builds the shell, database tests, pager tests, parser tests, and a benchmark. The database tests cover insertion, update, deletion with occupancy repair and page reuse, transactions, rollback, crash recovery, persistence, ordering, leaf splits, duplicate keys, lookup, row validation, a randomized mixed workload checked against an independent model, and selected malformed database structures. Parser tests cover supported commands, characterization of the grammar the tokenizer replaced, trailing input, and numeric overflow. Pager tests cover a basic page write and read round trip. A shell integration test checks oversized command handling and end to end transcripts for every verb.
 
+The database and pager test binaries are built with `PAGER_TEST_FAULTS`. Use `pager_test_fail_next(PAGER_TEST_FAULT_PAGE_READ)` to simulate a short read of the next uncached existing page, or `PAGER_TEST_FAULT_PAGE_ALLOC` to fail the next page-buffer allocation. The selected fault is consumed once; cache hits do not consume it. `PAGER_TEST_FAULT_NONE` clears an armed fault. The seam is deliberately limited to the page buffer and database page read, not journal I/O or every allocator in the engine. Tests check that a failed page is not cached, a failed table insert reports `SQLITE_IO_ERROR` and rolls back, and the original database bytes and rows survive reopening. The shell, benchmark and normal engine builds do not compile in the fault state or setter.
+
 GitHub Actions runs the test suite, a strict warning build, a benchmark smoke test, and a test build with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Current boundaries

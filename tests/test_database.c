@@ -1850,8 +1850,72 @@ static void test_multi_row_delete_rolls_back_atomically(void)
     remove(filename);
 }
 
+static void read_fault_test_database(const char *filename, unsigned char *bytes,
+                                     size_t length)
+{
+    FILE *file = fopen(filename, "rb");
+    assert(file != NULL);
+    assert(fread(bytes, 1U, length, file) == length);
+    assert(fgetc(file) == EOF);
+    assert(!ferror(file));
+    assert(fclose(file) == 0);
+}
+
+static void test_pager_faults_reach_table_api(void)
+{
+    const char *filename = "build/test_database_faults.db";
+    const char *journal = "build/test_database_faults.db-journal";
+    remove(filename);
+    remove(journal);
+    SqliteResult result;
+    Table *table = table_open(filename, &result);
+    assert(table != NULL && result == SQLITE_OK);
+    Row first = make_row(1);
+    Row second = make_row(2);
+    assert(table_insert(table, &first) == SQLITE_OK);
+
+    /* Rollback evicts the cache without changing the committed database. */
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_rollback(table) == SQLITE_OK);
+    unsigned char before[2U * PAGE_SIZE];
+    unsigned char after[sizeof(before)];
+    read_fault_test_database(filename, before, sizeof(before));
+
+    pager_test_fail_next(PAGER_TEST_FAULT_PAGE_READ);
+    assert(table_insert(table, &second) == SQLITE_IO_ERROR);
+    assert(table_size(table) == 1U);
+    assert(!file_exists(journal));
+    read_fault_test_database(filename, after, sizeof(after));
+    assert(memcmp(before, after, sizeof(before)) == 0);
+
+    /* The failed implicit transaction rolled back and evicted the cache. */
+    pager_test_fail_next(PAGER_TEST_FAULT_PAGE_ALLOC);
+    Row found;
+    assert(table_find(table, first.id, &found) == SQLITE_IO_ERROR);
+    assert(table_find(table, first.id, &found) == SQLITE_OK);
+    assert(found.id == first.id);
+    assert(strcmp(found.username, first.username) == 0);
+    assert(strcmp(found.email, first.email) == 0);
+    assert(table_find(table, second.id, &found) == SQLITE_ROW_NOT_FOUND);
+    assert(table_close(table) == SQLITE_OK);
+
+    read_fault_test_database(filename, after, sizeof(after));
+    assert(memcmp(before, after, sizeof(before)) == 0);
+    table = table_open(filename, &result);
+    assert(table != NULL && result == SQLITE_OK);
+    assert(table_size(table) == 1U);
+    assert(table_find(table, first.id, &found) == SQLITE_OK);
+    assert(strcmp(found.username, first.username) == 0);
+    assert(strcmp(found.email, first.email) == 0);
+    assert(table_find(table, second.id, &found) == SQLITE_ROW_NOT_FOUND);
+    assert(table_close(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    remove(filename);
+}
+
 int main(void)
 {
+    test_pager_faults_reach_table_api();
     test_insert_and_read();
     test_btree_split_and_order();
     test_btree_mixed_insertion_order();

@@ -20,6 +20,39 @@
 #define FNV1A_OFFSET 2166136261U
 #define FNV1A_PRIME 16777619U
 
+#ifdef PAGER_TEST_FAULTS
+static PagerTestFault next_page_fault = PAGER_TEST_FAULT_NONE;
+
+void pager_test_fail_next(PagerTestFault fault)
+{
+    next_page_fault = fault;
+}
+
+static int consume_page_fault(PagerTestFault fault)
+{
+    if (next_page_fault != fault) {
+        return 0;
+    }
+    next_page_fault = PAGER_TEST_FAULT_NONE;
+    return 1;
+}
+
+static void *allocate_page(void)
+{
+    return consume_page_fault(PAGER_TEST_FAULT_PAGE_ALLOC) ? NULL : calloc(1, PAGE_SIZE);
+}
+
+static size_t read_page(void *page, FILE *file)
+{
+    /* fread returns zero complete items for a short page read. */
+    return consume_page_fault(PAGER_TEST_FAULT_PAGE_READ) ? 0U :
+           fread(page, PAGE_SIZE, 1, file);
+}
+#else
+#define allocate_page() calloc(1, PAGE_SIZE)
+#define read_page(page, file) fread((page), PAGE_SIZE, 1, (file))
+#endif
+
 static size_t page_count_for_length(size_t file_length)
 {
     return file_length / PAGE_SIZE;
@@ -460,7 +493,7 @@ void *pager_get_page(Pager *pager, size_t page_number, PagerResult *result)
     }
 
     if (pager->pages[page_number] == NULL) {
-        void *page = calloc(1, PAGE_SIZE);
+        void *page = allocate_page();
         if (page == NULL) {
             *result = PAGER_IO_ERROR;
             return NULL;
@@ -469,7 +502,7 @@ void *pager_get_page(Pager *pager, size_t page_number, PagerResult *result)
         size_t pages_on_disk = page_count_for_length(pager->file_length);
         if (page_number < pages_on_disk) {
             if (fseek(pager->file, (long)(page_number * PAGE_SIZE), SEEK_SET) != 0 ||
-                fread(page, PAGE_SIZE, 1, pager->file) != 1) {
+                read_page(page, pager->file) != 1) {
                 free(page);
                 *result = PAGER_IO_ERROR;
                 return NULL;

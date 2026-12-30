@@ -298,8 +298,52 @@ static void test_pager_cache_grows_on_demand(void)
     remove(filename);
 }
 
+static void test_page_faults_are_one_shot(void)
+{
+    const char *filename = "build/test_pager_faults.db";
+    remove(filename);
+    PagerResult result;
+    Pager *pager = pager_open(filename, &result);
+    assert(pager != NULL);
+    unsigned char *page = pager_get_page(pager, 0U, &result);
+    assert(page != NULL);
+    memset(page, 0xA5, PAGE_SIZE);
+    assert(pager_close(pager) == PAGER_OK);
+
+    pager = pager_open(filename, &result);
+    assert(pager != NULL);
+
+    pager_test_fail_next(PAGER_TEST_FAULT_PAGE_READ);
+    assert(pager_get_page(pager, 0U, &result) == NULL);
+    assert(result == PAGER_IO_ERROR);
+    assert(pager->pages[0] == NULL);
+    assert(pager->num_pages == 1U);
+    page = pager_get_page(pager, 0U, &result);
+    assert(page != NULL && result == PAGER_OK);
+    for (size_t i = 0; i < PAGE_SIZE; ++i) {
+        assert(page[i] == 0xA5U);
+    }
+
+    pager_test_fail_next(PAGER_TEST_FAULT_PAGE_ALLOC);
+    /* A cache hit must not consume a pending allocation fault. */
+    assert(pager_get_page(pager, 0U, &result) == page);
+    assert(pager_get_page(pager, 1U, &result) == NULL);
+    assert(result == PAGER_IO_ERROR);
+    assert(pager->pages[1] == NULL);
+    assert(pager->num_pages == 1U);
+    page = pager_get_page(pager, 1U, &result);
+    assert(page != NULL && result == PAGER_OK);
+    for (size_t i = 0; i < PAGE_SIZE; ++i) {
+        assert(page[i] == 0U);
+    }
+
+    assert(pager_close(pager) == PAGER_OK);
+    remove(filename);
+}
+
 int main(void)
 {
+    test_page_faults_are_one_shot();
     test_pager_round_trip();
     test_pager_cache_grows_on_demand();
     test_pager_multiple_pages_round_trip();
