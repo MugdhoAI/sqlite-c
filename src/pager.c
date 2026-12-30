@@ -623,16 +623,8 @@ PagerResult pager_txn_begin(Pager *pager)
     write_u32(header + 4U, JOURNAL_VERSION);
     write_u32(header + 8U, (uint32_t)pager->num_pages);
 
-    /*
-     * Flush (do not fsync) the initial header before the directory sync.
-     * No database page is written until after pager_txn_finalize_journal(),
-     * so a crash leaving a 0-byte, partial, zeroed, or entry_count==0 journal
-     * is safely discarded by restore_from_journal(). The first sync_stream()
-     * in pager_txn_finalize_journal() fsyncs this same fd before entry_count
-     * becomes nonzero. See docs/file-format.md for the per-sync proof.
-     */
     if (fwrite(header, 1, sizeof(header), journal) != sizeof(header) ||
-        fflush(journal) != 0 ||
+        sync_stream(journal) != PAGER_OK ||
         sync_parent_directory(pager->journal_filename) != PAGER_OK) {
         fclose(journal);
         remove(pager->journal_filename);
