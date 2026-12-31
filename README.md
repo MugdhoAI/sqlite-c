@@ -300,7 +300,23 @@ COMMIT;
 ROLLBACK;
 ```
 
-A legacy short insert form is also retained for quick experiments.
+### Legacy short insert
+
+For compatibility, the shell also accepts `insert ID USERNAME EMAIL` without
+`INTO` or `VALUES`. Supply a positive integer ID followed by a username and email
+as unquoted fields, using spaces to separate them. Each field is one token: it
+cannot contain whitespace or semicolons. A single trailing semicolon is optional
+and is not stored as part of the email.
+
+In a fresh database, the following inserts a row and reads it back:
+
+```text
+insert 5 bob bob@example.com;
+SELECT * FROM users WHERE id = 5;
+```
+
+The selected row is `5 | bob | bob@example.com`. Prefer
+`INSERT INTO users VALUES (5, 'bob', 'bob@example.com');` for new code and examples.
 
 ## Engineering trade offs
 
