@@ -968,17 +968,30 @@ PagerResult pager_txn_begin(Pager *pager)
 
 PagerResult pager_txn_finalize_journal(Pager *pager)
 {
-    if (pager == NULL || !pager->txn_active || pager->journal_file == NULL) {
+    if (pager == NULL || !pager->txn_active) {
         return PAGER_INVALID_ARGUMENT;
     }
 
+    /* A failed removal leaves the journal finalized but already closed. */
     if (pager->journal_state == PAGER_JOURNAL_FINALIZED) {
         return PAGER_OK;
     }
-    if (pager->journal_state != PAGER_JOURNAL_OPEN) {
+    if (pager->journal_file == NULL) {
+        return PAGER_INVALID_ARGUMENT;
+    }
+    if (pager->journal_state == PAGER_JOURNAL_FINALIZING) {
+        /* No database pages have been written. Recompute the header from
+         * the same entries, keeping edits blocked throughout the retry. */
+        clearerr(pager->journal_file);
+    } else if (pager->journal_state != PAGER_JOURNAL_OPEN) {
         return PAGER_IO_ERROR;
     }
     pager->journal_state = PAGER_JOURNAL_FINALIZING;
+#ifdef PAGER_TEST_FAULTS
+    if (consume_page_fault(PAGER_TEST_FAULT_JOURNAL_SYNC)) {
+        return PAGER_IO_ERROR;
+    }
+#endif
     if (sync_stream(pager->journal_file) != PAGER_OK) {
         return PAGER_IO_ERROR;
     }
@@ -1036,7 +1049,7 @@ PagerResult pager_txn_finalize_journal(Pager *pager)
 
 PagerResult pager_txn_commit_finish(Pager *pager)
 {
-    if (pager == NULL || !pager->txn_active || pager->journal_file == NULL) {
+    if (pager == NULL || !pager->txn_active) {
         return PAGER_INVALID_ARGUMENT;
     }
 
@@ -1054,10 +1067,12 @@ PagerResult pager_txn_commit_finish(Pager *pager)
         return PAGER_IO_ERROR;
     }
 
-    int close_status = fclose(pager->journal_file);
-    pager->journal_file = NULL;
-    if (close_status != 0) {
-        return PAGER_IO_ERROR;
+    if (pager->journal_file != NULL) {
+        int close_status = fclose(pager->journal_file);
+        pager->journal_file = NULL;
+        if (close_status != 0) {
+            return PAGER_IO_ERROR;
+        }
     }
 #ifdef PAGER_TEST_FAULTS
     if (consume_page_fault(PAGER_TEST_FAULT_JOURNAL_REMOVE)) {
@@ -1084,15 +1099,20 @@ PagerResult pager_txn_rollback(Pager *pager)
     /* Commit may already have closed the stream before journal removal failed. */
     int close_failed = pager->journal_file != NULL && fclose(pager->journal_file) != 0;
     pager->journal_file = NULL;
+    /* Once recovery starts, a retry may only continue rollback. A failed
+     * restore must never look like a commit waiting to remove its journal. */
+    if (pager->journal_state == PAGER_JOURNAL_FINALIZED) {
+        pager->journal_state = PAGER_JOURNAL_RESTORING;
+    }
     size_t original_bytes = pager->txn_original_pages * PAGE_SIZE;
-    int require_images = pager->journal_state == PAGER_JOURNAL_FINALIZED &&
+    int require_images = pager->journal_state == PAGER_JOURNAL_RESTORING &&
                          pager->journal_entries != 0U;
     if (require_images) {
         /* Drain a partially written batch before replay through a second stream. */
         if (fseek(pager->file, 0L, SEEK_SET) != 0) {
             return PAGER_IO_ERROR;
         }
-    } else if (pager->journal_state == PAGER_JOURNAL_FINALIZED &&
+    } else if (pager->journal_state == PAGER_JOURNAL_RESTORING &&
                pager->num_pages > pager->txn_original_pages) {
         /* Appends have no before-images. A batch can stop before file_length
          * reflects its first write, so use the logical extent here. */

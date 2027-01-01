@@ -2186,6 +2186,33 @@ static void test_metadata_reload_failure_preserves_delete_target(void)
     assert(remove(filename) == 0);
 }
 
+static void test_commit_retry(PagerTestFault fault)
+{
+    const char *filename = TEST_DB("test_commit_retry");
+    const char *journal = TEST_JOURNAL("test_commit_retry");
+    Table *table = open_empty_table(filename, journal);
+    Row row = make_row(1);
+    assert(table_begin(table) == SQLITE_OK);
+    assert(table_savepoint(table, "a") == SQLITE_OK);
+    assert(table_insert(table, &row) == SQLITE_OK);
+
+    pager_test_fail_next(fault);
+    assert(table_commit(table) == SQLITE_IO_ERROR);
+    assert(file_exists(journal));
+    assert(table_begin(table) == SQLITE_NESTED_TRANSACTION);
+    assert_table_savepoint_error(table, "a", SQLITE_IO_ERROR);
+    assert(table_delete(table, row.id) == SQLITE_IO_ERROR);
+    ASSERT_ROWS(table, row);
+
+    assert(table_commit(table) == SQLITE_OK);
+    assert(!file_exists(journal));
+    assert(table_commit(table) == SQLITE_NO_TRANSACTION);
+    table = reopen_test_table(table, filename);
+    ASSERT_ROWS(table, row);
+    assert(table_close(table) == SQLITE_OK);
+    assert(remove(filename) == 0);
+}
+
 static void test_incomplete_journal_entry_requires_rollback(void)
 {
     const char *filename = TEST_DB("test_journal_image");
@@ -4051,6 +4078,8 @@ int main(void)
     test_table_savepoints_are_per_database();
     test_table_savepoint_errors_preserve_state();
     test_table_savepoint_retry_then_close();
+    test_commit_retry(PAGER_TEST_FAULT_JOURNAL_SYNC);
+    test_commit_retry(PAGER_TEST_FAULT_JOURNAL_REMOVE);
     test_incomplete_journal_entry_requires_rollback();
     test_metadata_reload_failure_preserves_delete_target();
     test_failed_autocommit_does_not_leak_transaction();

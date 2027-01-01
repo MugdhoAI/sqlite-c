@@ -809,6 +809,13 @@ static void test_rollback_after_failed_commit(void)
     assert(result == PAGER_IO_ERROR);
     pager_snapshot_destroy(saved);
 
+    /* If rollback cannot read the journal, only rollback may be retried. */
+    const char *held = TEST_JOURNAL("test_failed_commit") ".held";
+    assert(rename(pager->journal_filename, held) == 0);
+    assert(pager_txn_rollback(pager) == PAGER_IO_ERROR);
+    assert(rename(held, pager->journal_filename) == 0);
+    assert(pager_txn_finalize_journal(pager) != PAGER_OK);
+    assert(pager_txn_commit_finish(pager) != PAGER_OK);
     assert(pager_txn_rollback(pager) == PAGER_OK);
     assert(pager->num_pages == original_pages);
     assert_page_value(pager, 0U, 0x10);
