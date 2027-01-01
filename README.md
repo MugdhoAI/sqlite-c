@@ -349,9 +349,12 @@ The next meaningful extensions are:
 
 - Optimization driven by the Phase 6 benchmarks in docs/benchmarks.md
 - Variable length records, the open format v2 question
-- Savepoints and nested transaction scopes
 - A write ahead log mode for concurrent readers
 - Additional indexes and query execution paths
+
+## Contributing
+
+Contributions are welcome, including Winter of Code Social (WOCS) contributions. Start with the [labelled issues](https://github.com/MugdhoAI/sqlite-c/issues?q=is%3Aissue+is%3Aopen+label%3Awocs), star this repository, follow [@MugdhoAI](https://github.com/MugdhoAI), and wait for assignment before starting work. Read [CONTRIBUTING.md](CONTRIBUTING.md) for claiming rules, setup, tests, and the AI assistance policy.
 
 ## License
 
