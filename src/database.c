@@ -45,6 +45,10 @@ static SqliteResult map_btree_result(BTreeResult result)
         return SQLITE_NESTED_TRANSACTION;
     case BTREE_NO_TRANSACTION:
         return SQLITE_NO_TRANSACTION;
+    case BTREE_INVALID_SAVEPOINT_NAME:
+        return SQLITE_INVALID_SAVEPOINT_NAME;
+    case BTREE_NO_SAVEPOINT:
+        return SQLITE_NO_SAVEPOINT;
     default:
         return SQLITE_IO_ERROR;
     }
@@ -52,7 +56,7 @@ static SqliteResult map_btree_result(BTreeResult result)
 
 Table *table_open(const char *filename, SqliteResult *result)
 {
-    if (filename == NULL || result == NULL) {
+    if (result == NULL) {
         return NULL;
     }
 
@@ -144,7 +148,8 @@ static BTreeResult begin_autocommit(Table *table, int *started)
 {
     *started = 0;
     if (btree_in_transaction(table->tree)) {
-        return BTREE_OK;
+        /* Even an empty predicate result must report a failed journal. */
+        return pager_txn_writable(table->pager) ? BTREE_OK : BTREE_IO_ERROR;
     }
 
     BTreeResult result = btree_begin(table->tree);
@@ -155,18 +160,22 @@ static BTreeResult begin_autocommit(Table *table, int *started)
     return result;
 }
 
-static SqliteResult finish_autocommit(Table *table, int started, BTreeResult op_result)
+static SqliteResult finish_autocommit(Table *table, int started, SqliteResult result)
 {
     if (!started) {
-        return map_btree_result(op_result);
+        return result;
     }
 
-    if (op_result != BTREE_OK) {
-        (void)btree_rollback(table->tree);
-        return map_btree_result(op_result);
+    if (result == SQLITE_OK) {
+        result = map_btree_result(btree_commit(table->tree));
     }
-
-    return map_btree_result(btree_commit(table->tree));
+    /* An implicit transaction must not leak into the next statement. A
+     * directory sync error can be reported after commit already ended it. */
+    if (result != SQLITE_OK && btree_in_transaction(table->tree) &&
+        btree_rollback(table->tree) != BTREE_OK) {
+        return SQLITE_IO_ERROR;
+    }
+    return result;
 }
 
 SqliteResult table_begin(Table *table)
@@ -196,6 +205,33 @@ SqliteResult table_rollback(Table *table)
     return map_btree_result(btree_rollback(table->tree));
 }
 
+SqliteResult table_savepoint(Table *table, const char *name)
+{
+    if (table == NULL || table->tree == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    return map_btree_result(btree_savepoint(table->tree, name));
+}
+
+SqliteResult table_rollback_to(Table *table, const char *name)
+{
+    if (table == NULL || table->tree == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    return map_btree_result(btree_rollback_to(table->tree, name));
+}
+
+SqliteResult table_release(Table *table, const char *name)
+{
+    if (table == NULL || table->tree == NULL) {
+        return SQLITE_IO_ERROR;
+    }
+
+    return map_btree_result(btree_release(table->tree, name));
+}
+
 SqliteResult table_insert(Table *table, const Row *row)
 {
     if (table == NULL || table->tree == NULL || row == NULL) {
@@ -220,19 +256,11 @@ SqliteResult table_insert(Table *table, const Row *row)
         return map_btree_result(begun);
     }
 
-    return finish_autocommit(table, started, btree_insert(table->tree, row));
+    return finish_autocommit(table, started, map_btree_result(btree_insert(table->tree, row)));
 }
 
-SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email)
+static SqliteResult validate_changes(const Row *row, int set_username, int set_email)
 {
-    if (table == NULL || table->tree == NULL || row == NULL) {
-        return SQLITE_INVALID_ID;
-    }
-
-    if (row->id <= 0 || (!set_username && !set_email)) {
-        return SQLITE_INVALID_ID;
-    }
-
     if (set_username &&
         !valid_text(row->username, sizeof(row->username), SQLITE_USERNAME_MAX)) {
         return SQLITE_INVALID_USERNAME;
@@ -242,6 +270,20 @@ SqliteResult table_update(Table *table, const Row *row, int set_username, int se
         !valid_text(row->email, sizeof(row->email), SQLITE_EMAIL_MAX)) {
         return SQLITE_INVALID_EMAIL;
     }
+    return SQLITE_OK;
+}
+
+SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email)
+{
+    if (table == NULL || table->tree == NULL || row == NULL || row->id <= 0 ||
+        (!set_username && !set_email)) {
+        return SQLITE_INVALID_ID;
+    }
+
+    SqliteResult valid = validate_changes(row, set_username, set_email);
+    if (valid != SQLITE_OK) {
+        return valid;
+    }
 
     int started = 0;
     BTreeResult begun = begin_autocommit(table, &started);
@@ -249,8 +291,8 @@ SqliteResult table_update(Table *table, const Row *row, int set_username, int se
         return map_btree_result(begun);
     }
 
-    return finish_autocommit(table, started,
-                             btree_update(table->tree, row, set_username, set_email));
+    BTreeResult result = btree_update(table->tree, row, set_username, set_email);
+    return finish_autocommit(table, started, map_btree_result(result));
 }
 
 static SqliteResult collect_matching_ids(Table *table, int field, const char *value,
@@ -300,6 +342,16 @@ static SqliteResult collect_matching_ids(Table *table, int field, const char *va
     return SQLITE_OK;
 }
 
+static BTreeResult begin_batch(Table *table, const int *ids, size_t count, int *started)
+{
+    BTreeResult result = begin_autocommit(table, started);
+    /* Implicit writes already roll back the entire statement on failure. */
+    if (result == BTREE_OK && !*started && count > 1U) {
+        return btree_prepare_batch(table->tree, ids, count);
+    }
+    return result;
+}
+
 SqliteResult table_delete_where_text(Table *table, int field, const char *value)
 {
     if (table == NULL || table->tree == NULL || (field != 1 && field != 2) ||
@@ -315,7 +367,7 @@ SqliteResult table_delete_where_text(Table *table, int field, const char *value)
     }
 
     int started = 0;
-    BTreeResult begun = begin_autocommit(table, &started);
+    BTreeResult begun = begin_batch(table, ids, count, &started);
     if (begun != BTREE_OK) {
         free(ids);
         return map_btree_result(begun);
@@ -330,7 +382,7 @@ SqliteResult table_delete_where_text(Table *table, int field, const char *value)
     }
 
     free(ids);
-    return finish_autocommit(table, started, op_result);
+    return finish_autocommit(table, started, map_btree_result(op_result));
 }
 
 SqliteResult table_update_where_text(Table *table, const Row *changes, int set_username,
@@ -349,8 +401,17 @@ SqliteResult table_update_where_text(Table *table, const Row *changes, int set_u
         return collected;
     }
 
+    /* Validate once before journaling any target, preserving zero-match success. */
+    if (count != 0U) {
+        SqliteResult valid = validate_changes(changes, set_username, set_email);
+        if (valid != SQLITE_OK) {
+            free(ids);
+            return valid;
+        }
+    }
+
     int started = 0;
-    BTreeResult begun = begin_autocommit(table, &started);
+    BTreeResult begun = begin_batch(table, ids, count, &started);
     if (begun != BTREE_OK) {
         free(ids);
         return map_btree_result(begun);
@@ -360,23 +421,14 @@ SqliteResult table_update_where_text(Table *table, const Row *changes, int set_u
     for (size_t i = 0; i < count; ++i) {
         Row change = *changes;
         change.id = ids[i];
-        result = table_update(table, &change, set_username, set_email);
+        result = map_btree_result(btree_update(table->tree, &change, set_username, set_email));
         if (result != SQLITE_OK) {
             break;
         }
     }
 
     free(ids);
-    if (!started) {
-        return result;
-    }
-
-    if (result != SQLITE_OK) {
-        (void)btree_rollback(table->tree);
-        return result;
-    }
-
-    return map_btree_result(btree_commit(table->tree));
+    return finish_autocommit(table, started, result);
 }
 
 SqliteResult table_delete(Table *table, int id)
@@ -391,7 +443,7 @@ SqliteResult table_delete(Table *table, int id)
         return map_btree_result(begun);
     }
 
-    return finish_autocommit(table, started, btree_delete(table->tree, id));
+    return finish_autocommit(table, started, map_btree_result(btree_delete(table->tree, id)));
 }
 
 size_t table_size(const Table *table)
@@ -446,6 +498,9 @@ void table_scan_close(TableCursor *cursor)
     }
 }
 
+#define STRINGIFY_VALUE(value) #value
+#define LIMIT_TEXT(limit) STRINGIFY_VALUE(limit)
+
 const char *sqlite_result_string(SqliteResult result)
 {
     switch (result) {
@@ -456,9 +511,11 @@ const char *sqlite_result_string(SqliteResult result)
     case SQLITE_INVALID_ID:
         return "id must be a positive integer";
     case SQLITE_INVALID_USERNAME:
-        return "username must be non empty and at most 32 characters";
+        return "username must be non empty and at most " LIMIT_TEXT(SQLITE_USERNAME_MAX)
+               " characters";
     case SQLITE_INVALID_EMAIL:
-        return "email must be non empty and at most 255 characters";
+        return "email must be non empty and at most " LIMIT_TEXT(SQLITE_EMAIL_MAX)
+               " characters";
     case SQLITE_DUPLICATE_ID:
         return "id already exists";
     case SQLITE_ROW_NOT_FOUND:
@@ -471,6 +528,10 @@ const char *sqlite_result_string(SqliteResult result)
         return "cannot start a transaction within a transaction";
     case SQLITE_NO_TRANSACTION:
         return "no transaction is active";
+    case SQLITE_INVALID_SAVEPOINT_NAME:
+        return btree_result_string(BTREE_INVALID_SAVEPOINT_NAME);
+    case SQLITE_NO_SAVEPOINT:
+        return btree_result_string(BTREE_NO_SAVEPOINT);
     default:
         return "unknown error";
     }

@@ -1,5 +1,7 @@
 #include "btree.h"
+#include "savepoint_name.h"
 
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,18 +12,35 @@ enum {
     NODE_INTERNAL = 2
 };
 
-#define NODE_HEADER_SIZE 12U
 #define LEAF_CELL_SIZE SQLITE_ROW_SIZE
-#define LEAF_MAX_CELLS ((PAGE_SIZE - NODE_HEADER_SIZE) / LEAF_CELL_SIZE)
-#define INTERNAL_CELL_SIZE 8U
-#define INTERNAL_MAX_CELLS ((PAGE_SIZE - NODE_HEADER_SIZE) / INTERNAL_CELL_SIZE)
-#define INTERNAL_MIN_CHILDREN ((INTERNAL_MAX_CELLS + 2U) / 2U)
-#define LEAF_SPLIT_LEFT ((LEAF_MAX_CELLS + 1U) / 2U)
+#define LEAF_MAX_CELLS BTREE_LEAF_MAX_CELLS
+#define INTERNAL_CELL_SIZE BTREE_INTERNAL_CELL_SIZE
+#define INTERNAL_MAX_CELLS BTREE_INTERNAL_MAX_CELLS
+#define INTERNAL_MIN_CHILDREN BTREE_INTERNAL_MIN_CHILDREN
+#define LEAF_SPLIT_LEFT BTREE_LEAF_MIN_CELLS
 #define LEAF_SPLIT_RIGHT ((LEAF_MAX_CELLS + 1U) - LEAF_SPLIT_LEFT)
 #define LEAF_MIN_CELLS LEAF_SPLIT_LEFT
 
 #define META_MAGIC 0x53514c43U
 #define META_VERSION 1U
+
+/* Page zero uses little-endian words. Open, sync and commit must agree
+ * on the fields restored from a savepoint, independent of struct layout. */
+#define META_VERSION_OFFSET sizeof(uint32_t)
+#define META_ROOT_OFFSET (2U * sizeof(uint32_t))
+#define META_ROWS_OFFSET (3U * sizeof(uint32_t))
+#define META_FREE_HEAD_OFFSET (4U * sizeof(uint32_t))
+#define META_FREE_COUNT_OFFSET (5U * sizeof(uint32_t))
+
+typedef struct Savepoint {
+    char name[SQLITE_SAVEPOINT_NAME_MAX + 1U];
+    PagerSnapshot *snapshot;
+    uint32_t root_page;
+    uint32_t row_count;
+    uint32_t freelist_head;
+    uint32_t freelist_count;
+    struct Savepoint *older;
+} Savepoint;
 
 struct BTree {
     Pager *pager;
@@ -30,13 +49,16 @@ struct BTree {
     uint32_t freelist_head;
     uint32_t freelist_count;
     int txn_active;
+    int needs_rollback;
+    size_t scan_generation;
     uint32_t snap_root_page;
     uint32_t snap_row_count;
     uint32_t snap_freelist_head;
     uint32_t snap_freelist_count;
+    Savepoint *savepoints;
 };
 
-static BTreeResult write_metadata(BTree *tree);
+static void store_metadata(const BTree *tree, unsigned char *page);
 
 static uint32_t read_u32(const unsigned char *source)
 {
@@ -94,6 +116,15 @@ static unsigned char *page_for(BTree *tree, uint32_t page_number, BTreeResult *r
 static const unsigned char *const_page_for(const BTree *tree, uint32_t page_number,
                                            BTreeResult *result)
 {
+    if (tree->needs_rollback) {
+        *result = BTREE_IO_ERROR;
+        return NULL;
+    }
+    /* pager_get_page can allocate. A read must never extend the tree. */
+    if (page_number >= tree->pager->num_pages) {
+        *result = BTREE_CORRUPT;
+        return NULL;
+    }
     PagerResult pager_result;
     const unsigned char *page = pager_get_page(tree->pager, page_number, &pager_result);
     if (page == NULL) {
@@ -145,24 +176,14 @@ static void set_leaf_next(unsigned char *page, uint32_t next)
     write_u32(page + 12U, next);
 }
 
-static uint32_t leaf_header_size(void)
-{
-    return 16U;
-}
-
-static uint32_t internal_header_size(void)
-{
-    return 16U;
-}
-
 static unsigned char *leaf_cell(unsigned char *page, uint32_t index)
 {
-    return page + leaf_header_size() + ((size_t)index * LEAF_CELL_SIZE);
+    return page + BTREE_NODE_HEADER_SIZE + ((size_t)index * LEAF_CELL_SIZE);
 }
 
 static const unsigned char *const_leaf_cell(const unsigned char *page, uint32_t index)
 {
-    return page + leaf_header_size() + ((size_t)index * LEAF_CELL_SIZE);
+    return page + BTREE_NODE_HEADER_SIZE + ((size_t)index * LEAF_CELL_SIZE);
 }
 
 static uint32_t leaf_key(const unsigned char *page, uint32_t index)
@@ -172,12 +193,12 @@ static uint32_t leaf_key(const unsigned char *page, uint32_t index)
 
 static unsigned char *internal_cell(unsigned char *page, uint32_t index)
 {
-    return page + internal_header_size() + ((size_t)index * INTERNAL_CELL_SIZE);
+    return page + BTREE_NODE_HEADER_SIZE + ((size_t)index * INTERNAL_CELL_SIZE);
 }
 
 static const unsigned char *const_internal_cell(const unsigned char *page, uint32_t index)
 {
-    return page + internal_header_size() + ((size_t)index * INTERNAL_CELL_SIZE);
+    return page + BTREE_NODE_HEADER_SIZE + ((size_t)index * INTERNAL_CELL_SIZE);
 }
 
 static uint32_t internal_child(const unsigned char *page, uint32_t index)
@@ -218,15 +239,16 @@ static uint32_t allocate_page(BTree *tree, BTreeResult *result)
             return 0;
         }
 
+        /* A savepoint restore can evict page zero. Fetch it before unlinking
+         * the free page so an I/O failure leaves the freelist intact. */
+        unsigned char *meta = page_for(tree, 0U, result);
+        if (meta == NULL) {
+            return 0;
+        }
         tree->freelist_head = read_u32(page);
         tree->freelist_count -= 1U;
         memset(page, 0, PAGE_SIZE);
-
-        if (write_metadata(tree) != BTREE_OK) {
-            *result = BTREE_IO_ERROR;
-            return 0;
-        }
-
+        store_metadata(tree, meta);
         *result = BTREE_OK;
         return page_number;
     }
@@ -246,21 +268,24 @@ static uint32_t allocate_page(BTree *tree, BTreeResult *result)
     return page_number;
 }
 
+static void store_metadata(const BTree *tree, unsigned char *page)
+{
+    write_u32(page, META_MAGIC);
+    write_u32(page + META_VERSION_OFFSET, META_VERSION);
+    write_u32(page + META_ROOT_OFFSET, tree->root_page);
+    write_u32(page + META_ROWS_OFFSET, tree->row_count);
+    write_u32(page + META_FREE_HEAD_OFFSET, tree->freelist_head);
+    write_u32(page + META_FREE_COUNT_OFFSET, tree->freelist_count);
+}
+
 static BTreeResult write_metadata(BTree *tree)
 {
     BTreeResult result;
     unsigned char *page = page_for(tree, 0, &result);
-    if (page == NULL) {
-        return result;
+    if (page != NULL) {
+        store_metadata(tree, page);
     }
-
-    write_u32(page, META_MAGIC);
-    write_u32(page + 4U, META_VERSION);
-    write_u32(page + 8U, tree->root_page);
-    write_u32(page + 12U, tree->row_count);
-    write_u32(page + 16U, tree->freelist_head);
-    write_u32(page + 20U, tree->freelist_count);
-    return BTREE_OK;
+    return result;
 }
 
 static BTreeResult sync_metadata_if_needed(BTree *tree)
@@ -272,11 +297,11 @@ static BTreeResult sync_metadata_if_needed(BTree *tree)
     }
 
     if (read_u32(page) == META_MAGIC &&
-        read_u32(page + 4U) == META_VERSION &&
-        read_u32(page + 8U) == tree->root_page &&
-        read_u32(page + 12U) == tree->row_count &&
-        read_u32(page + 16U) == tree->freelist_head &&
-        read_u32(page + 20U) == tree->freelist_count) {
+        read_u32(page + META_VERSION_OFFSET) == META_VERSION &&
+        read_u32(page + META_ROOT_OFFSET) == tree->root_page &&
+        read_u32(page + META_ROWS_OFFSET) == tree->row_count &&
+        read_u32(page + META_FREE_HEAD_OFFSET) == tree->freelist_head &&
+        read_u32(page + META_FREE_COUNT_OFFSET) == tree->freelist_count) {
         return BTREE_OK;
     }
 
@@ -520,6 +545,7 @@ static BTreeResult split_leaf_pages(BTree *tree, uint32_t leaf_page,
     if (result != BTREE_OK) {
         return result;
     }
+    *new_page_out = new_page_number;
 
     unsigned char *new_page = page_for(tree, new_page_number, &result);
     if (new_page == NULL) {
@@ -582,7 +608,6 @@ static BTreeResult split_leaf_pages(BTree *tree, uint32_t leaf_page,
     set_node_count(new_page, right_count);
     set_leaf_next(new_page, next);
 
-    *new_page_out = new_page_number;
     return BTREE_OK;
 }
 
@@ -815,23 +840,27 @@ static BTreeResult propagate_split(BTree *tree, const uint32_t *path,
 }
 
 
-static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_parent,
-                         unsigned char *visited, uint32_t *leaf_pages,
-                         size_t *leaf_count, uint32_t *row_count,
-                         uint32_t *minimum, uint32_t *maximum, int is_root,
-                         uint32_t depth, uint32_t *leaf_depth)
+static BTreeResult validate_node(BTree *tree, uint32_t page_number,
+                                 uint32_t expected_parent,
+                                 unsigned char *visited, uint32_t *leaf_pages,
+                                 size_t *leaf_count, uint32_t *row_count,
+                                 uint32_t *minimum, uint32_t *maximum, int is_root,
+                                 uint32_t depth, uint32_t *leaf_depth)
 {
     if (page_number == 0U || page_number >= tree->pager->num_pages ||
         page_number >= TABLE_MAX_PAGES || visited[page_number] != 0U) {
-        return 0;
+        return BTREE_CORRUPT;
     }
 
     visited[page_number] = 1U;
 
     BTreeResult result;
     const unsigned char *page = const_page_for(tree, page_number, &result);
-    if (page == NULL || result != BTREE_OK || node_parent(page) != expected_parent) {
-        return 0;
+    if (page == NULL) {
+        return result;
+    }
+    if (node_parent(page) != expected_parent) {
+        return BTREE_CORRUPT;
     }
 
     uint8_t type = node_type(page);
@@ -839,7 +868,7 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
 
     if (type == NODE_LEAF) {
         if (count > LEAF_MAX_CELLS || (!is_root && count == 0U)) {
-            return 0;
+            return BTREE_CORRUPT;
         }
 
         uint32_t previous = 0U;
@@ -847,20 +876,20 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
             uint32_t key = leaf_key(page, i);
             if (key == 0U || key > (uint32_t)INT32_MAX ||
                 (i > 0U && key <= previous)) {
-                return 0;
+                return BTREE_CORRUPT;
             }
             previous = key;
         }
 
         uint32_t next = leaf_next(page);
         if (next >= tree->pager->num_pages && next != 0U) {
-            return 0;
+            return BTREE_CORRUPT;
         }
 
         if (*leaf_depth == UINT32_MAX) {
             *leaf_depth = depth;
         } else if (*leaf_depth != depth) {
-            return 0;
+            return BTREE_CORRUPT;
         }
 
         leaf_pages[*leaf_count] = page_number;
@@ -868,12 +897,12 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
         *row_count += count;
         *minimum = count == 0U ? 0U : leaf_key(page, 0U);
         *maximum = count == 0U ? 0U : leaf_key(page, count - 1U);
-        return 1;
+        return BTREE_OK;
     }
 
     if (type != NODE_INTERNAL || count == 0U ||
         count > INTERNAL_MAX_CELLS) {
-        return 0;
+        return BTREE_CORRUPT;
     }
 
     uint32_t previous_maximum = 0U;
@@ -881,19 +910,20 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
         uint32_t child = child_page_at(page, i);
         uint32_t child_minimum = 0U;
         uint32_t child_maximum = 0U;
-        if (!validate_node(tree, child, page_number, visited, leaf_pages,
-                           leaf_count, row_count, &child_minimum,
-                           &child_maximum, 0, depth + 1U, leaf_depth)) {
-            return 0;
+        result = validate_node(tree, child, page_number, visited, leaf_pages,
+                               leaf_count, row_count, &child_minimum,
+                               &child_maximum, 0, depth + 1U, leaf_depth);
+        if (result != BTREE_OK) {
+            return result;
         }
 
         if (child_minimum == 0U || child_maximum == 0U ||
             (i > 0U && child_minimum <= previous_maximum)) {
-            return 0;
+            return BTREE_CORRUPT;
         }
 
         if (i < count && internal_key(page, i) != child_maximum) {
-            return 0;
+            return BTREE_CORRUPT;
         }
 
         if (i == 0U) {
@@ -903,10 +933,10 @@ static int validate_node(BTree *tree, uint32_t page_number, uint32_t expected_pa
     }
 
     *maximum = previous_maximum;
-    return 1;
+    return BTREE_OK;
 }
 
-static int validate_tree(BTree *tree)
+static BTreeResult validate_tree(BTree *tree)
 {
     size_t page_total = tree->pager->num_pages;
     unsigned char *visited = calloc(page_total, sizeof(*visited));
@@ -914,7 +944,7 @@ static int validate_tree(BTree *tree)
     if (visited == NULL || leaf_pages == NULL) {
         free(visited);
         free(leaf_pages);
-        return 0;
+        return BTREE_IO_ERROR;
     }
 
     size_t leaf_count = 0U;
@@ -923,60 +953,56 @@ static int validate_tree(BTree *tree)
     uint32_t maximum = 0U;
     uint32_t leaf_depth = UINT32_MAX;
 
-    int valid = validate_node(tree, tree->root_page, 0U, visited, leaf_pages,
-                              &leaf_count, &row_count, &minimum, &maximum, 1,
-                              0U, &leaf_depth);
+    BTreeResult result = validate_node(tree, tree->root_page, 0U, visited, leaf_pages,
+                                      &leaf_count, &row_count, &minimum, &maximum, 1,
+                                      0U, &leaf_depth);
 
-    if (valid && (row_count != tree->row_count || leaf_count == 0U)) {
-        valid = 0;
+    if (result == BTREE_OK && (row_count != tree->row_count || leaf_count == 0U)) {
+        result = BTREE_CORRUPT;
     }
 
-    if (valid) {
+    if (result == BTREE_OK) {
         uint32_t free_page = tree->freelist_head;
         uint32_t free_seen = 0U;
         while (free_page != 0U) {
             if (free_page >= page_total || visited[free_page] != 0U) {
-                valid = 0;
+                result = BTREE_CORRUPT;
                 break;
             }
             visited[free_page] = 1U;
             ++free_seen;
 
-            BTreeResult result;
             const unsigned char *page = const_page_for(tree, free_page, &result);
-            if (page == NULL || result != BTREE_OK) {
-                valid = 0;
+            if (page == NULL) {
                 break;
             }
             free_page = read_u32(page);
         }
 
-        if (valid && free_seen != tree->freelist_count) {
-            valid = 0;
+        if (result == BTREE_OK && free_seen != tree->freelist_count) {
+            result = BTREE_CORRUPT;
         }
     }
 
-    if (valid) {
+    if (result == BTREE_OK) {
         for (size_t page_number = 1U; page_number < page_total; ++page_number) {
             if (visited[page_number] == 0U) {
-                valid = 0;
+                result = BTREE_CORRUPT;
                 break;
             }
         }
     }
 
-    if (valid) {
+    if (result == BTREE_OK) {
         for (size_t i = 0; i < leaf_count; ++i) {
-            BTreeResult result;
             const unsigned char *leaf = const_page_for(tree, leaf_pages[i], &result);
-            if (leaf == NULL || result != BTREE_OK) {
-                valid = 0;
+            if (leaf == NULL) {
                 break;
             }
 
             uint32_t expected_next = i + 1U < leaf_count ? leaf_pages[i + 1U] : 0U;
             if (leaf_next(leaf) != expected_next) {
-                valid = 0;
+                result = BTREE_CORRUPT;
                 break;
             }
         }
@@ -984,7 +1010,7 @@ static int validate_tree(BTree *tree)
 
     free(visited);
     free(leaf_pages);
-    return valid;
+    return result;
 }
 
 BTree *btree_open(Pager *pager, BTreeResult *result)
@@ -1017,12 +1043,14 @@ BTree *btree_open(Pager *pager, BTreeResult *result)
 
         unsigned char *root = page_for(tree, tree->root_page, result);
         if (root == NULL) {
+            pager_cancel_initialization(pager);
             free(tree);
             return NULL;
         }
 
         initialize_leaf(root, 0);
         if (write_metadata(tree) != BTREE_OK) {
+            pager_cancel_initialization(pager);
             free(tree);
             *result = BTREE_IO_ERROR;
             return NULL;
@@ -1030,16 +1058,16 @@ BTree *btree_open(Pager *pager, BTreeResult *result)
         return tree;
     }
 
-    if (read_u32(meta) != META_MAGIC || read_u32(meta + 4U) != META_VERSION) {
+    if (read_u32(meta) != META_MAGIC || read_u32(meta + META_VERSION_OFFSET) != META_VERSION) {
         free(tree);
         *result = BTREE_CORRUPT;
         return NULL;
     }
 
-    tree->root_page = read_u32(meta + 8U);
-    tree->row_count = read_u32(meta + 12U);
-    tree->freelist_head = read_u32(meta + 16U);
-    tree->freelist_count = read_u32(meta + 20U);
+    tree->root_page = read_u32(meta + META_ROOT_OFFSET);
+    tree->row_count = read_u32(meta + META_ROWS_OFFSET);
+    tree->freelist_head = read_u32(meta + META_FREE_HEAD_OFFSET);
+    tree->freelist_count = read_u32(meta + META_FREE_COUNT_OFFSET);
 
     if (tree->root_page == 0 || tree->root_page >= TABLE_MAX_PAGES ||
         tree->root_page >= pager->num_pages) {
@@ -1048,9 +1076,9 @@ BTree *btree_open(Pager *pager, BTreeResult *result)
         return NULL;
     }
 
-    if (!validate_tree(tree)) {
+    *result = validate_tree(tree);
+    if (*result != BTREE_OK) {
         free(tree);
-        *result = BTREE_CORRUPT;
         return NULL;
     }
 
@@ -1084,6 +1112,112 @@ int btree_in_transaction(const BTree *tree)
     return tree != NULL && tree->txn_active;
 }
 
+static void discard_savepoints(BTree *tree, const Savepoint *keep)
+{
+    while (tree->savepoints != keep) {
+        Savepoint *frame = tree->savepoints;
+        tree->savepoints = frame->older;
+        pager_snapshot_destroy(frame->snapshot);
+        free(frame);
+    }
+}
+
+static BTreeResult check_savepoint(const BTree *tree, const char *name,
+                                   char key[SQLITE_SAVEPOINT_NAME_MAX + 1U])
+{
+    if (tree == NULL) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+    if (!tree->txn_active) {
+        return BTREE_NO_TRANSACTION;
+    }
+    /* Finalization can fail after some database pages have been written.
+     * The pager reopens the journal for edits only on a successful BEGIN. */
+    if (!pager_txn_writable(tree->pager)) {
+        return BTREE_IO_ERROR;
+    }
+    return savepoint_name_copy(key, name) ? BTREE_OK : BTREE_INVALID_SAVEPOINT_NAME;
+}
+
+static BTreeResult find_savepoint(BTree *tree, const char *name, Savepoint **target)
+{
+    char key[SQLITE_SAVEPOINT_NAME_MAX + 1U];
+    BTreeResult result = check_savepoint(tree, name, key);
+    if (result != BTREE_OK) {
+        return result;
+    }
+    for (Savepoint *frame = tree->savepoints; frame != NULL; frame = frame->older) {
+        if (strcmp(frame->name, key) == 0) {
+            *target = frame;
+            return BTREE_OK;
+        }
+    }
+    return BTREE_NO_SAVEPOINT;
+}
+
+BTreeResult btree_savepoint(BTree *tree, const char *name)
+{
+    char key[SQLITE_SAVEPOINT_NAME_MAX + 1U];
+    BTreeResult result = check_savepoint(tree, name, key);
+    if (result != BTREE_OK) {
+        return result;
+    }
+    if (tree->needs_rollback) {
+        return BTREE_IO_ERROR;
+    }
+    Savepoint *frame = malloc(sizeof(*frame));
+    if (frame == NULL) {
+        return BTREE_IO_ERROR;
+    }
+    memcpy(frame->name, key, strlen(key) + 1U);
+    /* Page zero can lag behind the live fields until commit. */
+    frame->root_page = tree->root_page;
+    frame->row_count = tree->row_count;
+    frame->freelist_head = tree->freelist_head;
+    frame->freelist_count = tree->freelist_count;
+    if (pager_snapshot_create(tree->pager, &frame->snapshot) != PAGER_OK) {
+        free(frame);
+        return BTREE_IO_ERROR;
+    }
+    frame->older = tree->savepoints;
+    tree->savepoints = frame;
+    return BTREE_OK;
+}
+
+BTreeResult btree_rollback_to(BTree *tree, const char *name)
+{
+    Savepoint *frame;
+    BTreeResult result = find_savepoint(tree, name, &frame);
+    if (result != BTREE_OK) {
+        return result;
+    }
+    if (pager_snapshot_restore(tree->pager, frame->snapshot) != PAGER_OK) {
+        return BTREE_IO_ERROR;
+    }
+    tree->root_page = frame->root_page;
+    tree->row_count = frame->row_count;
+    tree->freelist_head = frame->freelist_head;
+    tree->freelist_count = frame->freelist_count;
+    tree->needs_rollback = 0;
+    ++tree->scan_generation;
+    discard_savepoints(tree, frame);
+    return BTREE_OK;
+}
+
+BTreeResult btree_release(BTree *tree, const char *name)
+{
+    Savepoint *frame;
+    BTreeResult result = find_savepoint(tree, name, &frame);
+    if (result != BTREE_OK) {
+        return result;
+    }
+    if (tree->needs_rollback) {
+        return BTREE_IO_ERROR;
+    }
+    discard_savepoints(tree, frame->older);
+    return BTREE_OK;
+}
+
 BTreeResult btree_begin(BTree *tree)
 {
     if (tree == NULL) {
@@ -1094,6 +1228,12 @@ BTreeResult btree_begin(BTree *tree)
         return BTREE_NESTED_TRANSACTION;
     }
 
+    /* BEGIN flushes prior edits. Include deferred metadata so that rolling
+     * back or closing the transaction leaves a consistent file on disk. */
+    BTreeResult metadata_result = sync_metadata_if_needed(tree);
+    if (metadata_result != BTREE_OK) {
+        return metadata_result;
+    }
     if (pager_txn_begin(tree->pager) != PAGER_OK) {
         return BTREE_IO_ERROR;
     }
@@ -1121,14 +1261,15 @@ BTreeResult btree_commit(BTree *tree)
         return metadata_result;
     }
 
-    if (pager_txn_finalize_journal(tree->pager) != PAGER_OK ||
-        pager_flush_dirty(tree->pager) != PAGER_OK ||
-        pager_txn_commit_finish(tree->pager) != PAGER_OK) {
-        return BTREE_IO_ERROR;
+    int committed = pager_txn_finalize_journal(tree->pager) == PAGER_OK &&
+                    pager_flush_dirty(tree->pager) == PAGER_OK &&
+                    pager_txn_commit_finish(tree->pager) == PAGER_OK;
+    /* A directory sync error can occur after the journal was removed. */
+    tree->txn_active = pager_in_transaction(tree->pager);
+    if (!tree->txn_active) {
+        discard_savepoints(tree, NULL);
     }
-
-    tree->txn_active = 0;
-    return BTREE_OK;
+    return committed ? BTREE_OK : BTREE_IO_ERROR;
 }
 
 BTreeResult btree_rollback(BTree *tree)
@@ -1141,7 +1282,8 @@ BTreeResult btree_rollback(BTree *tree)
         return BTREE_NO_TRANSACTION;
     }
 
-    if (pager_txn_rollback(tree->pager) != PAGER_OK) {
+    PagerResult result = pager_txn_rollback(tree->pager);
+    if (pager_in_transaction(tree->pager)) {
         return BTREE_IO_ERROR;
     }
 
@@ -1150,7 +1292,10 @@ BTreeResult btree_rollback(BTree *tree)
     tree->freelist_head = tree->snap_freelist_head;
     tree->freelist_count = tree->snap_freelist_count;
     tree->txn_active = 0;
-    return BTREE_OK;
+    tree->needs_rollback = 0;
+    ++tree->scan_generation;
+    discard_savepoints(tree, NULL);
+    return result == PAGER_OK ? BTREE_OK : BTREE_IO_ERROR;
 }
 
 BTreeResult btree_close(BTree *tree)
@@ -1159,16 +1304,27 @@ BTreeResult btree_close(BTree *tree)
         return BTREE_INVALID_ARGUMENT;
     }
 
-    if (tree->txn_active) {
-        (void)btree_rollback(tree);
-    }
-
-    BTreeResult result = btree_flush(tree);
+    BTreeResult result = tree->txn_active ? btree_rollback(tree) : btree_flush(tree);
+    /* Rollback may have failed before the transaction ended. */
+    discard_savepoints(tree, NULL);
     free(tree);
     return result;
 }
 
-#define BTREE_MAX_DEPTH 32U
+/* A valid internal node has at least two children. The page number width
+ * bounds the number of levels addressable even at that minimum fanout. */
+#define BTREE_MAX_DEPTH (sizeof(uint32_t) * CHAR_BIT)
+
+/* Splits and occupancy repairs may have changed several pages by the time
+ * a later access fails. Only a saved view or full rollback is safe then. */
+static BTreeResult finish_structure_edit(BTree *tree, BTreeResult result)
+{
+    ++tree->scan_generation;
+    if (result != BTREE_OK && tree->txn_active) {
+        tree->needs_rollback = 1;
+    }
+    return result;
+}
 
 BTreeResult btree_insert(BTree *tree, const Row *row)
 {
@@ -1204,7 +1360,8 @@ BTreeResult btree_insert(BTree *tree, const Row *row)
                 uint32_t new_page = 0;
                 result = split_leaf_pages(tree, page_number, row->id, row, &new_page);
                 if (result != BTREE_OK) {
-                    return result;
+                    /* Until a page is allocated, no rows or links have moved. */
+                    return new_page == 0U ? result : finish_structure_edit(tree, result);
                 }
 
                 if (depth == 0U) {
@@ -1216,7 +1373,7 @@ BTreeResult btree_insert(BTree *tree, const Row *row)
                 if (result == BTREE_OK) {
                     ++tree->row_count;
                 }
-                return result;
+                return finish_structure_edit(tree, result);
             }
 
             unsigned char *writable = page_for(tree, page_number, &result);
@@ -1235,12 +1392,12 @@ BTreeResult btree_insert(BTree *tree, const Row *row)
             if (depth > 0U && index == count) {
                 result = update_parent_separator(tree, page_number);
                 if (result != BTREE_OK) {
-                    return result;
+                    return finish_structure_edit(tree, result);
                 }
             }
 
             ++tree->row_count;
-            return BTREE_OK;
+            return finish_structure_edit(tree, BTREE_OK);
         }
 
         if (depth >= BTREE_MAX_DEPTH) {
@@ -1253,33 +1410,68 @@ BTreeResult btree_insert(BTree *tree, const Row *row)
     }
 }
 
+static BTreeResult locate_row(const BTree *tree, int id, const unsigned char **leaf,
+                              uint32_t *number, uint32_t *index)
+{
+    BTreeResult result;
+    *number = tree->root_page;
+    for (;;) {
+        const unsigned char *page = const_page_for(tree, *number, &result);
+        if (page == NULL) {
+            return result;
+        }
+        if (node_type(page) == NODE_LEAF) {
+            *index = leaf_find_index(page, id);
+            if (*index >= node_count(page) || leaf_key(page, *index) != (uint32_t)id) {
+                return BTREE_ROW_NOT_FOUND;
+            }
+            *leaf = page;
+            return BTREE_OK;
+        }
+        *number = child_page_at(page, internal_child_index(page, id));
+    }
+}
+
+BTreeResult btree_prepare_batch(BTree *tree, const int *ids, size_t count)
+{
+    if (tree == NULL || !tree->txn_active || (count != 0U && ids == NULL)) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+
+    /* A short journal append on a later leaf must not leave the first
+     * matches changed. The scan produced ordered IDs, so visit each
+     * matching leaf once, before a delete can move any of the rows. */
+    for (size_t i = 0; i < count;) {
+        uint32_t number, index;
+        const unsigned char *leaf;
+        BTreeResult result = locate_row(tree, ids[i], &leaf, &number, &index);
+        if (result != BTREE_OK) {
+            return result;
+        }
+        if (pager_mark_write(tree->pager, number, leaf) != PAGER_OK) {
+            return BTREE_IO_ERROR;
+        }
+        uint32_t last = leaf_key(leaf, node_count(leaf) - 1U);
+        do {
+            ++i;
+        } while (i < count && (uint32_t)ids[i] <= last);
+    }
+    return BTREE_OK;
+}
+
 BTreeResult btree_find(const BTree *tree, int id, Row *row)
 {
     if (tree == NULL || row == NULL || id <= 0) {
         return BTREE_INVALID_ARGUMENT;
     }
 
-    BTreeResult result;
-    uint32_t page_number = tree->root_page;
-
-    for (;;) {
-        const unsigned char *page = const_page_for(tree, page_number, &result);
-        if (page == NULL) {
-            return result;
-        }
-
-        if (node_type(page) == NODE_LEAF) {
-            uint32_t count = node_count(page);
-            uint32_t index = leaf_find_index(page, id);
-            if (index < count && leaf_key(page, index) == (uint32_t)id) {
-                deserialize_row(row, const_leaf_cell(page, index));
-                return BTREE_OK;
-            }
-            return BTREE_ROW_NOT_FOUND;
-        }
-
-        page_number = child_page_at(page, internal_child_index(page, id));
+    uint32_t number, index;
+    const unsigned char *leaf;
+    BTreeResult result = locate_row(tree, id, &leaf, &number, &index);
+    if (result == BTREE_OK) {
+        deserialize_row(row, const_leaf_cell(leaf, index));
     }
+    return result;
 }
 
 BTreeResult btree_update(BTree *tree, const Row *row, int set_username, int set_email)
@@ -1288,39 +1480,25 @@ BTreeResult btree_update(BTree *tree, const Row *row, int set_username, int set_
         return BTREE_INVALID_ARGUMENT;
     }
 
-    BTreeResult result;
-    uint32_t page_number = tree->root_page;
-
-    for (;;) {
-        const unsigned char *page = const_page_for(tree, page_number, &result);
-        if (page == NULL) {
-            return result;
-        }
-
-        if (node_type(page) == NODE_LEAF) {
-            uint32_t count = node_count(page);
-            uint32_t index = leaf_find_index(page, row->id);
-            if (index < count && leaf_key(page, index) == (uint32_t)row->id) {
-                unsigned char *writable = page_for(tree, page_number, &result);
-                if (writable == NULL) {
-                    return result;
-                }
-                unsigned char *cell = leaf_cell(writable, index);
-                if (set_username) {
-                    memcpy(cell + sizeof(uint32_t), row->username,
-                           SQLITE_USERNAME_MAX + 1U);
-                }
-                if (set_email) {
-                    memcpy(cell + sizeof(uint32_t) + SQLITE_USERNAME_MAX + 1U,
-                           row->email, SQLITE_EMAIL_MAX + 1U);
-                }
-                return BTREE_OK;
-            }
-            return BTREE_ROW_NOT_FOUND;
-        }
-
-        page_number = child_page_at(page, internal_child_index(page, row->id));
+    uint32_t number, index;
+    const unsigned char *leaf;
+    BTreeResult result = locate_row(tree, row->id, &leaf, &number, &index);
+    if (result != BTREE_OK) {
+        return result;
     }
+    unsigned char *writable = page_for(tree, number, &result);
+    if (writable == NULL) {
+        return result;
+    }
+    unsigned char *cell = leaf_cell(writable, index);
+    if (set_username) {
+        memcpy(cell + sizeof(uint32_t), row->username, SQLITE_USERNAME_MAX + 1U);
+    }
+    if (set_email) {
+        memcpy(cell + sizeof(uint32_t) + SQLITE_USERNAME_MAX + 1U,
+               row->email, SQLITE_EMAIL_MAX + 1U);
+    }
+    return BTREE_OK;
 }
 
 static BTreeResult free_page(BTree *tree, uint32_t page_number)
@@ -1917,6 +2095,12 @@ BTreeResult btree_delete(BTree *tree, int id)
         return result;
     }
 
+    /* Restoring a clean snapshot may have evicted page zero. Acquire both
+     * writable buffers before removing the row or changing the count. */
+    unsigned char *meta = page_for(tree, 0U, &result);
+    if (meta == NULL) {
+        return result;
+    }
     if (count - index - 1U > 0U) {
         memmove(leaf_cell(leaf, index), leaf_cell(leaf, index + 1U),
                 (size_t)(count - index - 1U) * LEAF_CELL_SIZE);
@@ -1924,27 +2108,20 @@ BTreeResult btree_delete(BTree *tree, int id)
     set_node_count(leaf, count - 1U);
     tree->row_count -= 1U;
 
-    result = write_metadata(tree);
-    if (result != BTREE_OK) {
-        return result;
-    }
-
-    if (depth == 0U) {
-        return BTREE_OK;
-    }
-
-    if (count - 1U >= LEAF_MIN_CELLS) {
-        if (index == count - 1U) {
-            return update_parent_separator(tree, page_number);
+    store_metadata(tree, meta);
+    if (depth > 0U) {
+        if (count - 1U < LEAF_MIN_CELLS) {
+            result = repair_leaf_underflow(tree, path, depth, page_number);
+        } else if (index == count - 1U) {
+            result = update_parent_separator(tree, page_number);
         }
-        return BTREE_OK;
     }
-
-    return repair_leaf_underflow(tree, path, depth, page_number);
+    return finish_structure_edit(tree, result);
 }
 
 struct BTreeCursor {
     const BTree *tree;
+    size_t generation;
     uint32_t page_number;
     uint32_t index;
 };
@@ -1964,6 +2141,7 @@ BTreeCursor *btree_scan_begin(const BTree *tree, BTreeResult *result)
     }
 
     cursor->tree = tree;
+    cursor->generation = tree->scan_generation;
 
     uint32_t page_number = tree->root_page;
     const unsigned char *page = const_page_for(tree, page_number, result);
@@ -1989,6 +2167,9 @@ BTreeCursor *btree_scan_begin(const BTree *tree, BTreeResult *result)
 BTreeResult btree_scan_next(BTreeCursor *cursor, Row *row)
 {
     if (cursor == NULL || row == NULL) {
+        return BTREE_INVALID_ARGUMENT;
+    }
+    if (cursor->generation != cursor->tree->scan_generation) {
         return BTREE_INVALID_ARGUMENT;
     }
 
@@ -2035,12 +2216,12 @@ static void print_indent(unsigned int depth)
     }
 }
 
-static void print_node(const BTree *tree, uint32_t page_number, unsigned int depth)
+static BTreeResult print_node(const BTree *tree, uint32_t page_number, unsigned int depth)
 {
     BTreeResult result;
     const unsigned char *page = const_page_for(tree, page_number, &result);
-    if (page == NULL || result != BTREE_OK) {
-        return;
+    if (page == NULL) {
+        return result;
     }
 
     print_indent(depth);
@@ -2051,16 +2232,19 @@ static void print_node(const BTree *tree, uint32_t page_number, unsigned int dep
             print_indent(depth + 1U);
             printf("%u\n", leaf_key(page, i));
         }
-        return;
+        return BTREE_OK;
     }
 
     printf("internal (keys %u)\n", node_count(page));
     for (uint32_t i = 0; i < node_count(page); ++i) {
-        print_node(tree, internal_child(page, i), depth + 1U);
+        result = print_node(tree, internal_child(page, i), depth + 1U);
+        if (result != BTREE_OK) {
+            return result;
+        }
         print_indent(depth + 1U);
         printf("separator %u\n", internal_key(page, i));
     }
-    print_node(tree, internal_right_child(page), depth + 1U);
+    return print_node(tree, internal_right_child(page), depth + 1U);
 }
 
 void btree_print(const BTree *tree)
@@ -2070,7 +2254,10 @@ void btree_print(const BTree *tree)
     }
 
     puts("B tree:");
-    print_node(tree, tree->root_page, 0);
+    BTreeResult result = print_node(tree, tree->root_page, 0);
+    if (result != BTREE_OK) {
+        printf("error: %s\n", btree_result_string(result));
+    }
     fflush(stdout);
 }
 
@@ -2095,6 +2282,10 @@ const char *btree_result_string(BTreeResult result)
         return "cannot start a transaction within a transaction";
     case BTREE_NO_TRANSACTION:
         return "no transaction is active";
+    case BTREE_INVALID_SAVEPOINT_NAME:
+        return "invalid savepoint name";
+    case BTREE_NO_SAVEPOINT:
+        return "no such savepoint";
     default:
         return "unknown error";
     }

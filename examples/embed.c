@@ -1,5 +1,6 @@
 #include <stdio.h>
 
+#include "build_paths.h"
 #include "sqlite.h"
 
 static int fail(SqliteResult result)
@@ -11,7 +12,7 @@ static int fail(SqliteResult result)
 int main(void)
 {
     SqliteResult result;
-    Table *table = table_open("build/example.db", &result);
+    Table *table = table_open(SQLITE_C_BUILD_PATH("example.db"), &result);
     if (table == NULL) {
         return fail(result);
     }
