@@ -1,4 +1,5 @@
 #include "parser.h"
+#include "savepoint_name.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -483,6 +484,24 @@ static int parse_txn_control(Lexer *lexer, Statement *statement, StatementType t
     return 1;
 }
 
+static int parse_savepoint_control(Lexer *lexer, Statement *statement, StatementType type)
+{
+    const char *name = lexer->start;
+    size_t length = lexer->length;
+    if (lexer->kind != TOK_WORD || !savepoint_name_valid(name, length)) {
+        return 0;
+    }
+    lex_next(lexer);
+    if (!expect_end(lexer)) {
+        return 0;
+    }
+
+    memcpy(statement->savepoint_name, name, length);
+    statement->savepoint_name[length] = '\0';
+    statement->type = type;
+    return 1;
+}
+
 ParserResult parse_statement(const char *input, Statement *statement)
 {
     if (input == NULL || statement == NULL) {
@@ -529,9 +548,16 @@ ParserResult parse_statement(const char *input, Statement *statement)
     } else if (word_is(&lexer, "commit")) {
         lex_next(&lexer);
         parsed = parse_txn_control(&lexer, statement, STATEMENT_COMMIT);
-    } else if (word_is(&lexer, "rollback")) {
-        lex_next(&lexer);
-        parsed = parse_txn_control(&lexer, statement, STATEMENT_ROLLBACK);
+    } else if (expect_keyword(&lexer, "savepoint")) {
+        parsed = parse_savepoint_control(&lexer, statement, STATEMENT_SAVEPOINT);
+    } else if (expect_keyword(&lexer, "rollback")) {
+        if (expect_keyword(&lexer, "to")) {
+            parsed = parse_savepoint_control(&lexer, statement, STATEMENT_ROLLBACK_TO);
+        } else {
+            parsed = parse_txn_control(&lexer, statement, STATEMENT_ROLLBACK);
+        }
+    } else if (expect_keyword(&lexer, "release")) {
+        parsed = parse_savepoint_control(&lexer, statement, STATEMENT_RELEASE);
     }
 
     return parsed ? PARSER_OK : PARSER_SYNTAX_ERROR;

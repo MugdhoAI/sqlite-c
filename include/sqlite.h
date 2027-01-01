@@ -8,6 +8,12 @@
 
 #define SQLITE_USERNAME_MAX 32
 #define SQLITE_EMAIL_MAX 255
+#ifndef SQLITE_SAVEPOINT_NAME_MAX
+#define SQLITE_SAVEPOINT_NAME_MAX 32
+#endif
+#if SQLITE_SAVEPOINT_NAME_MAX < 1
+#error "SQLITE_SAVEPOINT_NAME_MAX must allow at least one character"
+#endif
 #define SQLITE_ROW_SIZE (sizeof(uint32_t) + (SQLITE_USERNAME_MAX + 1U) + (SQLITE_EMAIL_MAX + 1U))
 
 typedef enum {
@@ -21,7 +27,9 @@ typedef enum {
     SQLITE_IO_ERROR,
     SQLITE_CORRUPT,
     SQLITE_NESTED_TRANSACTION,
-    SQLITE_NO_TRANSACTION
+    SQLITE_NO_TRANSACTION,
+    SQLITE_INVALID_SAVEPOINT_NAME,
+    SQLITE_NO_SAVEPOINT
 } SqliteResult;
 
 typedef struct {
@@ -42,6 +50,16 @@ SqliteResult table_insert(Table *table, const Row *row);
 SqliteResult table_begin(Table *table);
 SqliteResult table_commit(Table *table);
 SqliteResult table_rollback(Table *table);
+
+/* Require an explicit transaction. Names are copied, compared without ASCII
+ * case distinctions and limited to SQLITE_SAVEPOINT_NAME_MAX bytes. Start
+ * with an ASCII letter or underscore, then allow digits as well.
+ * The newest matching name wins. Rollback keeps that mark, release removes
+ * it, and both discard newer marks without ending the transaction. */
+SqliteResult table_savepoint(Table *table, const char *name);
+SqliteResult table_rollback_to(Table *table, const char *name);
+SqliteResult table_release(Table *table, const char *name);
+
 SqliteResult table_update(Table *table, const Row *row, int set_username, int set_email);
 SqliteResult table_delete_where_text(Table *table, int field, const char *value);
 SqliteResult table_update_where_text(Table *table, const Row *changes, int set_username,

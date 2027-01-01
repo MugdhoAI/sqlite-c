@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "build_paths.h"
 #include "sqlite.h"
 #include "sqlite3.h"
 
@@ -15,8 +16,10 @@
 #define UPDATE_COUNT 10000
 #define REPS 5
 
-static const char *OURS_PATH = "build/compare_ours.db";
-static const char *THEIRS_PATH = "build/compare_sqlite.db";
+#define OURS_PATH SQLITE_C_BUILD_PATH("compare_ours.db")
+#define THEIRS_PATH SQLITE_C_BUILD_PATH("compare_sqlite.db")
+#define STRINGIFY_VALUE(value) #value
+#define STRINGIFY(value) STRINGIFY_VALUE(value)
 
 static double now_seconds(void)
 {
@@ -57,9 +60,9 @@ static long file_size_of(const char *path)
 static void cleanup_files(void)
 {
     remove(OURS_PATH);
-    remove("build/compare_ours.db-journal");
+    remove(OURS_PATH PAGER_JOURNAL_SUFFIX);
     remove(THEIRS_PATH);
-    remove("build/compare_sqlite.db-journal");
+    remove(THEIRS_PATH "-journal");
 }
 
 static int compare_doubles(const void *a, const void *b)
@@ -309,7 +312,7 @@ static sqlite3 *theirs_open(void)
 
     char *error = NULL;
     const char *setup =
-        "PRAGMA page_size=4096;"
+        "PRAGMA page_size=" STRINGIFY(PAGE_SIZE) ";"
         "PRAGMA journal_mode=DELETE;"
         "PRAGMA synchronous=FULL;"
         "CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT NOT NULL,"
@@ -539,7 +542,7 @@ static void run_workload(const char *label, int operations, Workload ours,
 
     double ours_median = median_of(ours_result.times);
     double theirs_median = median_of(theirs_result.times);
-    printf("%s\n", label);
+    printf("%s (%d operations)\n", label, operations);
     printf("  sqlite-c  median %.4f s   min %.4f s   %.0f ops/s\n", ours_median,
            min_of(ours_result.times), (double)operations / ours_median);
     printf("  sqlite    median %.4f s   min %.4f s   %.0f ops/s\n", theirs_median,
@@ -562,17 +565,17 @@ int main(void)
 {
     printf("sqlite-c vs SQLite %s, %d repetitions, median reported\n",
            sqlite3_libversion(), REPS);
-    run_workload("W1 bulk load, 100000 inserts in one transaction", BULK_ROWS,
+    run_workload("W1 bulk load in one transaction", BULK_ROWS,
                  ours_w1, theirs_w1, 0, 1, "file size after load");
-    run_workload("W2 autocommit inserts, 500 statements", AUTOCOMMIT_ROWS, ours_w2,
+    run_workload("W2 autocommit inserts", AUTOCOMMIT_ROWS, ours_w2,
                  theirs_w2, 0, 0, "");
-    run_workload("W3 point lookups, 50000 finds on 100000 rows", LOOKUP_COUNT,
+    run_workload("W3 point lookups", LOOKUP_COUNT,
                  ours_w3, theirs_w3, 1, 0, "");
-    run_workload("W4 full scan, 100000 rows in key order", BULK_ROWS, ours_w4,
+    run_workload("W4 full scan in key order", BULK_ROWS, ours_w4,
                  theirs_w4, 1, 0, "");
-    run_workload("W5 updates, 10000 in one transaction", UPDATE_COUNT, ours_w5,
+    run_workload("W5 updates in one transaction", UPDATE_COUNT, ours_w5,
                  theirs_w5, 0, 0, "");
-    run_workload("W6 mass delete, 50000 rows in one transaction", BULK_ROWS / 2,
+    run_workload("W6 mass delete in one transaction", BULK_ROWS / 2,
                  ours_w6, theirs_w6, 0, 1, "file size after delete");
     cleanup_files();
     return 0;

@@ -1,3 +1,4 @@
+#include "build_paths.h"
 #include "sqlite.h"
 
 #include <stdio.h>
@@ -7,7 +8,7 @@
 
 int main(void)
 {
-    const char *filename = "build/benchmark.db";
+    const char *filename = SQLITE_C_BUILD_PATH("benchmark.db");
     remove(filename);
 
     SqliteResult result;

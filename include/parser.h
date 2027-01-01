@@ -13,7 +13,10 @@ typedef enum {
     STATEMENT_ROLLBACK,
     META_EXIT,
     META_HELP,
-    META_BTREE
+    META_BTREE,
+    STATEMENT_SAVEPOINT,
+    STATEMENT_ROLLBACK_TO,
+    STATEMENT_RELEASE
 } StatementType;
 
 typedef enum {
@@ -29,6 +32,7 @@ typedef struct {
     char where_text[SQLITE_EMAIL_MAX + 1];
     int update_username;
     int update_email;
+    char savepoint_name[SQLITE_SAVEPOINT_NAME_MAX + 1U];
 } Statement;
 
 ParserResult parse_statement(const char *input, Statement *statement);
