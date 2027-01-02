@@ -18,6 +18,14 @@ jobs:
       - name: Build with strict warnings
         run: make clean && make
 
+      - name: Run embed example smoke test
+        run: |
+          make examples
+          rm -f build/example.db
+          output="$(./build/embed)"
+          printf '%s\n' "$output"
+          test "$(printf '%s\n' "$output" | tail -n 1)" = "rows stored: 3"
+
       - name: Run benchmark smoke test
         run: make benchmark
 
